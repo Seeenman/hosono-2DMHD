@@ -15,6 +15,7 @@ module grid
 
     use definitions, only: max_string_length, ndim, xdir, ydir
     use readParamFile, only: readParamFile_int, readParamFile_real
+    use simulation, only: sim_FLICDorder, sim_hyperdiffusionStrength, sim_hyperdiffusionOrder
     use gridBlock, only: gridBlock_t, gridBlock_alloc, gridBlock_dealloc
     use gridState, only: gridState_t, gridState_alloc, gridState_dealloc
 
@@ -68,7 +69,15 @@ contains
         ! The GP stencil reaches GP_maxRadius cells along each axis, so
         ! reconstructing at strtIdx-2 needs cells down to strtIdx-2-GP_maxRadius,
         ! i.e. GP_maxRadius+2 guard cells.
+        ! The 4th order FLICDdivB flags cells up to 4 away from a cell whose
+        ! order MOOD lowers (see gridBlock_lowerOrder). With periodic boundaries
+        ! those flags have to land in guard cells to be passed on to the
+        ! interior cells they are images of, so it needs at least 4 guard cells.
+        ! The hyperdiffusion of B (see FLICDdivB_hyperdiffusion) reaches
+        ! sim_hyperdiffusionOrder/2 cells along each axis.
         grid_block%NGC = GP_maxRadius+2
+        if (sim_FLICDorder == 4) grid_block%NGC = MAX(grid_block%NGC, 4)
+        if (sim_hyperdiffusionStrength > 0.0) grid_block%NGC = MAX(grid_block%NGC, sim_hyperdiffusionOrder/2)
 
         ! set other variables based on what was read in from the paramter file
         do i_dim=1,ndim

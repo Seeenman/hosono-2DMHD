@@ -6,6 +6,7 @@ module reconstruct
         GP_nQuadrature, GP_maxRadius, GP_nPredMax, GP_nQuadratureMax, GP_nStencMax
     use detect, only: detect_CAD, detect_PAD
     use convert, only: convert_cons2pres
+    use boundaryConditions, only: boundaryConditions_applyMOOD
 
     implicit none
 
@@ -48,6 +49,7 @@ contains
         real :: pres
         logical :: faceValsAreAdmissible
         logical, allocatable :: cellIsAdmissible(:,:), reconstructCell(:,:), reconstructNextPass(:,:)
+        integer, allocatable :: schemeBefore(:,:)
 
 
         ! reconstruct on the interior plus two rings of guard cells. getFluxes_
@@ -63,6 +65,8 @@ contains
                                  blk%minIdx(ydir):blk%maxIdx(ydir)))
         allocate(reconstructNextPass(blk%minIdx(xdir):blk%maxIdx(xdir), &
                                      blk%minIdx(ydir):blk%maxIdx(ydir)))
+        allocate(schemeBefore(blk%minIdx(xdir):blk%maxIdx(xdir), &
+                              blk%minIdx(ydir):blk%maxIdx(ydir)))
         reconstructCell = blk%recompute
 
         faceValsAreAdmissible = .false.
@@ -145,6 +149,7 @@ contains
             ! openmp directive
             faceValsAreAdmissible = .true.
             reconstructNextPass = .false.
+            schemeBefore = blk%scheme
             do j = blk%strtIdx(ydir)-2, blk%stopIdx(ydir)+2
                 do i = blk%strtIdx(xdir)-2, blk%stopIdx(xdir)+2
                     ! lower the order of a cell with inadmissible Riemann states.
@@ -167,6 +172,30 @@ contains
 
                 end do
             end do
+
+            ! Keep each guard cell at the same order as the interior cell it is
+            ! a periodic image of. Without this the two can drift apart: lowering
+            ! an interior cell next to the boundary changes the faces of its
+            ! neighbors, which may then get lowered as well, while the image of
+            ! that neighbor in the guard cells doesn't see the change because its
+            ! own neighbor is outside of the reconstructed guard cells. The two
+            ! copies of a face on the periodic boundary then get fluxes computed
+            ! at different orders, which breaks conservation and div(B)=0 there.
+            ! Propagating here, rather than only after detect_ALL, also hands the
+            ! recompute flags set above to the images before the cell updates.
+            if (.not. faceValsAreAdmissible) then
+                call boundaryConditions_applyMOOD(blk)
+                ! a cell whose order was lowered, directly or through its image,
+                ! has to be reconstructed again along with its neighbors
+                do j = blk%minIdx(ydir), blk%maxIdx(ydir)
+                    do i = blk%minIdx(xdir), blk%maxIdx(xdir)
+                        if (blk%scheme(i,j) < schemeBefore(i,j)) then
+                            reconstructNextPass(MAX(i-1, blk%minIdx(xdir)):MIN(i+1, blk%maxIdx(xdir)), j) = .true.
+                            reconstructNextPass(i, MAX(j-1, blk%minIdx(ydir)):MIN(j+1, blk%maxIdx(ydir))) = .true.
+                        end if
+                    end do
+                end do
+            end if
 
             reconstructCell = reconstructNextPass
 

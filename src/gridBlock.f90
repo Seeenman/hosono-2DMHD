@@ -23,6 +23,7 @@ module gridBlock
     !   live in the grid and simulation modules.
 
     use definitions, only: ndim, nConsVars, xdir, ydir, nfaces
+    use simulation, only: sim_FLICDorder
 
     implicit none
 
@@ -198,10 +199,10 @@ contains
         !               the MOOD loop. The neighbors are flagged since the
         !               faces they share with (i,j) are reconstructed at
         !               the lower order of the two cells (EDP1 from GP-MOOD paper).
-        !               Additionally, all cells within radius 2 of (i,j) under
-        !               the taxi cab metric are also flagged since cell centered
-        !               constrained transport (for div(B)=0) requires an even larger
-        !               stencil
+        !               Additionally, all cells within radius 2 (4 for the 4th
+        !               order FLICDdivB) of (i,j) under the taxi cab metric are
+        !               also flagged since cell centered constrained transport
+        !               (for div(B)=0) requires an even larger stencil
         !
         ! Inputs:       - blk (gridBlock_t) the block containing the cell
         !               - i, j (integer) the indices of the cell
@@ -213,7 +214,7 @@ contains
         type(gridBlock_t), intent(in out) :: blk
         integer, intent(in) :: i, j
         ! local variables
-        integer :: ii, jj
+        integer :: ii, jj, radius
 
         blk%scheme(i,j) = MAX(blk%scheme(i,j) - 1, 0)
 
@@ -223,12 +224,22 @@ contains
         blk%recompute(i,   j+1) = .true.
         blk%recompute(i,   j-1) = .true.
 
-        ! every cell within 2 of (i,j) in the taxicab metric, clipped to the
+        ! The 2nd order FLICDdivB (flux-CD or flux-CT) changes the corrected fluxes
+        ! of cells up to 2 away from (i,j) in the taxicab metric. Both 4th order
+        ! versions reach every cell up to 4 away: flux-CD builds a cell average of
+        ! Ez from the 4 nearest faces in each direction and differences it over 5
+        ! cells, and flux-CT interpolates Ez to the corners from the 4 nearest faces
+        ! along each line of faces and averages it over the 4 nearest corners along
+        ! each face.
+        radius = 2
+        if (sim_FLICDorder == 4) radius = 4
+
+        ! every cell within radius of (i,j) in the taxicab metric, clipped to the
         ! array since reconstruct lowers cells as far out as strtIdx-2, which
         ! is only 1 cell from the edge of the array when GP_maxRadius=1
-        do jj = MAX(j-2, blk%minIdx(ydir)), MIN(j+2, blk%maxIdx(ydir))
-            do ii = MAX(i-2, blk%minIdx(xdir)), MIN(i+2, blk%maxIdx(xdir))
-                if (ABS(ii-i) + ABS(jj-j) <= 2) blk%recomputeFLICD(ii,jj) = .true.
+        do jj = MAX(j-radius, blk%minIdx(ydir)), MIN(j+radius, blk%maxIdx(ydir))
+            do ii = MAX(i-radius, blk%minIdx(xdir)), MIN(i+radius, blk%maxIdx(xdir))
+                if (ABS(ii-i) + ABS(jj-j) <= radius) blk%recomputeFLICD(ii,jj) = .true.
             end do
         end do
 

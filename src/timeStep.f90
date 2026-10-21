@@ -1,6 +1,6 @@
 module timeStep
 
-    use definitions, only: xdir, ydir, nConsVars
+    use definitions, only: xdir, ydir, nConsVars, magx_var, magy_var
     use gridBlock, only: gridBlock_t
     use gridState, only: gridState_t
     use convert, only: convert_cons2prim
@@ -9,7 +9,8 @@ module timeStep
     use getFluxes, only: getFluxes_
     use GP, only: GP_maxRadius
     use detect, only: detect_ALL
-    use FLICDdivB, only: FLICDdivB_fluxCorrections
+    use FLICDdivB, only: FLICDdivB_fluxCorrections, FLICDdivB_hyperdiffusion
+    use simulation, only: sim_hyperdiffusionStrength
 
     implicit none
 
@@ -69,10 +70,20 @@ contains
         ! local variables
         real :: dx, dy
         integer :: i, j
-        logical :: exit_mood_loop
+        logical :: exit_mood_loop, hyperdiffusion
+        real, allocatable :: dBdt(:,:,:)
 
         dx = blk%dl(xdir)
         dy = blk%dl(ydir)
+
+        ! the hyperdiffusion of Bx and By only depends on U, so it is computed
+        ! once here and added to every cell update the MOOD loop recomputes
+        hyperdiffusion = sim_hyperdiffusionStrength > 0.0
+        allocate(dBdt(magx_var:magy_var, &
+                      blk%minIdx(xdir):blk%maxIdx(xdir), &
+                      blk%minIdx(ydir):blk%maxIdx(ydir)))
+        dBdt = 0.0
+        if (hyperdiffusion) call FLICDdivB_hyperdiffusion(blk, U, dBdt)
 
         ! start each RK substage with full high order reconstruction
         ! and compute everything on the first pass of the MOOD loop
@@ -104,7 +115,7 @@ contains
             ! only cells flagged by the MOOD loop have new fluxes. Unew
             ! keeps the values from the last pass everywhere else
 
-            !$omp parallel do collapse(2) default(none) shared(blk,U,Unew,dt,dx,dy) private(i,j)
+            !$omp parallel do collapse(2) default(none) shared(blk,U,Unew,dt,dx,dy,hyperdiffusion,dBdt) private(i,j)
             do j=blk%strtIdx(ydir), blk%stopIdx(ydir)
                 do i=blk%strtIdx(xdir), blk%stopIdx(xdir)
                     if (blk%recomputeFLICD(i,j)) then
@@ -112,6 +123,9 @@ contains
                         Unew(:,i,j) = U(:,i,j) &
                             - (dt/dx)*(blk%flux(:,xdir,i+1,j) - blk%flux(:,xdir,i,j)) &
                             - (dt/dy)*(blk%flux(:,ydir,i,j+1) - blk%flux(:,ydir,i,j))
+                        if (hyperdiffusion) then
+                            Unew(magx_var:magy_var,i,j) = Unew(magx_var:magy_var,i,j) + dt*dBdt(:,i,j)
+                        end if
                     end if
                 end do
             end do

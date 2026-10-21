@@ -1,0 +1,68 @@
+## =============================
+## name the simulation and data files
+## =============================
+sim_dataFileBaseName = 'data/CPAlfvenWave2d'
+
+## =============================
+## simulation parameters
+## =============================
+sim_gamma = 1.66666666666666667
+sim_smallPressure = 1.0e-12
+sim_smallEnergy = 1.0e-12
+sim_smallDensity = 1.0e-12
+sim_smallB = 1.0e-12
+sim_riemannSolver = 'hllc'
+sim_cfl = 0.4
+sim_tmax = 1.0 # one wave period, the exact solution at tmax is the initial condition
+sim_nstepmax = 1000000
+sim_forceHydro = .false.
+sim_FLICDorder = 4 # order of FLICDdivB, the div(B) control (2 or 4)
+sim_divBscheme = 'fluxcd' # div(B) kept at round off: 'fluxcd' (cell centered) or 'fluxct' (corner centered)
+sim_hyperdiffusionStrength = 0.0 # damping rate of grid scale Bx, By in units of max wave speed/dx. 0 turns it off
+sim_hyperdiffusionOrder = 6 # order of the derivative in the hyperdiffusion of Bx, By (2, 4, 6, or 8)
+
+## =============================
+## input/output parameters
+## =============================
+sim_outputFreqTime = 0.05 # positive real number. Negative or zero if not used
+sim_outputFreqStep = 0 # positive integer. Negative or zero if not used
+sim_outputHdf5 = .true.
+sim_outputAscii = .false.
+
+## =============================
+## grid parameters
+## =============================
+## The domain is sqrt(5) by sqrt(5)/2 so that a wave with one wavelength
+## across it in each direction has wavelength 1 and travels at an angle
+## of arctan(2) to the x axis. Nx = 2*Ny gives square cells.
+grid_Nx = 64 # number of cells
+grid_Ny = 32 # number of cells
+grid_xBeg = 0.0
+grid_xEnd = 2.23606797749978969641
+grid_yBeg = 0.0
+grid_yEnd = 1.11803398874989484820
+
+## =============================
+## GP (Guassian process) parameters
+## =============================
+GP_maxRadius = 2
+GP_ellOverDelta = 6.0 # ell/min(dx,dy)
+GP_ell = 0.42 # if positive, ell in the units of the domain. Overrides GP_ellOverDelta
+
+## =============================
+## Initial Conditions (ICs) for
+## 2D circularly polarized
+## Alfven wave test problem
+## =============================
+IC_type = 'CPAlfvenWave2d'
+IC_dens = 1.0
+IC_pres = 0.1
+IC_Bpar = 1.0 # magnetic field along the wave vector, sets the Alfven speed
+IC_amp = 0.1 # amplitude of the perpendicular magnetic field and velocity
+IC_nWavesX = 1.0 # number of wavelengths across the domain in x
+IC_nWavesY = 1.0 # number of wavelengths across the domain in y
+
+## =============================
+## Boundary Conditions (BCs)
+## =============================
+sim_BC = 'periodic'

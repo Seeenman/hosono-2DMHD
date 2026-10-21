@@ -50,15 +50,15 @@ test: $(TEST_EXES)
 # module dependencies (so make compiles prerequisites before dependents)
 readParamFile.o: definitions.o
 linAlgQuadPrecision.o: definitions.o
-gridBlock.o: definitions.o
+gridBlock.o: definitions.o simulation.o
 gridState.o: definitions.o gridBlock.o
 GP.o: definitions.o readParamFile.o linAlgQuadPrecision.o
-reconstruct.o: definitions.o gridBlock.o GP.o
-grid.o: definitions.o readParamFile.o gridBlock.o gridState.o
+reconstruct.o: definitions.o gridBlock.o GP.o boundaryConditions.o
+grid.o: definitions.o readParamFile.o simulation.o gridBlock.o gridState.o
 simulation.o: readParamFile.o definitions.o
 boundaryConditions.o: definitions.o simulation.o gridBlock.o
 convert.o: definitions.o eos.o simulation.o
-initialCondition.o: definitions.o readParamFile.o eos.o simulation.o boundaryConditions.o convert.o gridBlock.o gridState.o
+initialCondition.o: definitions.o readParamFile.o simulation.o boundaryConditions.o convert.o gridBlock.o gridState.o
 $(TEST_SRCS:.f90=.o): assert.o $(SRC_OBJ)
 
 %.o: $(SRC_DIR)/%.f90

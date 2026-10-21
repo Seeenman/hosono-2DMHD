@@ -15,7 +15,9 @@ module output
     use gridBlock, only: gridBlock_t
     use gridState, only: gridState_t
     use simulation, only: sim_dataFileBaseName, sim_outputFreqStep, sim_outputFreqTime, &
-                          sim_outputHdf5, sim_outputAscii, sim_gamma
+                          sim_outputHdf5, sim_outputAscii, sim_gamma, sim_FLICDorder, &
+                          sim_divBschemeID, sim_fluxCT
+    use GP, only: GP_faceToCellWeights
 
     implicit none
 
@@ -137,6 +139,7 @@ contains
         integer, allocatable, dimension(:,:) :: scheme, ordr
         integer :: error, space_rank
         integer :: i_dim, ii, jj, offsets(ndim)
+        integer :: i0, i1, j0, j1, k
         integer(HSIZE_T) :: data_dims_1d(1), data_dims_2d(2)
         integer(HID_T) :: file_id, dspace_id, &
                           dset_id_outputCounter, dset_id_t, dset_id_dt, dset_id_nStep, &
@@ -258,20 +261,63 @@ contains
         ! derived MHD quantities
         magp = (magx**2 + magy**2 + magz**2)/2 ! magnetic pressure
         ener = ener + magp ! total energy (MHD)
-        divb = 0.0 ! divergence of B
-        do i_dim=1,ndim
-            offsets = 0
-            offsets(i_dim) = 1
-            ii = offsets(xdir)
-            jj = offsets(ydir)
-            divb = divb + 1/(2*blk%dl(i_dim))*&
-                    (state%V(magx_var+i_dim-1,&
-                           blk%strtIdx(xdir)+ii:blk%stopIdx(xdir)+ii,&
-                           blk%strtIdx(ydir)+jj:blk%stopIdx(ydir)+jj)&
-                   - state%V(magx_var+i_dim-1,&
-                           blk%strtIdx(xdir)-ii:blk%stopIdx(xdir)-ii,&
-                           blk%strtIdx(ydir)-jj:blk%stopIdx(ydir)-jj))
-        end do
+        ! divergence of B, using the central difference that the FLICDdivB
+        ! scheme in use preserves to round off. For flux-CT that is the corner
+        ! centered divergence, written at the lower left corner (i-1/2,j-1/2)
+        ! of each cell
+        divb = 0.0
+        if (sim_divBschemeID == sim_fluxCT) then
+            i0 = blk%strtIdx(xdir); i1 = blk%stopIdx(xdir)
+            j0 = blk%strtIdx(ydir); j1 = blk%stopIdx(ydir)
+            if (sim_FLICDorder == 4) then
+                ! differences across the corner averaged along it over 4 cells
+                ! with GP_faceToCellWeights (see fluxCorrectionsCT4 in FLICDdivB.f90)
+                do k=1,4
+                    divb = divb &
+                        + GP_faceToCellWeights(k,ydir)*(state%V(magx_var, i0:i1, j0+k-3:j1+k-3) &
+                                                      - state%V(magx_var, i0-1:i1-1, j0+k-3:j1+k-3))/blk%dl(xdir) &
+                        + GP_faceToCellWeights(k,xdir)*(state%V(magy_var, i0+k-3:i1+k-3, j0:j1) &
+                                                      - state%V(magy_var, i0+k-3:i1+k-3, j0-1:j1-1))/blk%dl(ydir)
+                end do
+            else
+                divb = (state%V(magx_var, i0:i1, j0:j1) + state%V(magx_var, i0:i1, j0-1:j1-1) &
+                      - state%V(magx_var, i0-1:i1-1, j0:j1) - state%V(magx_var, i0-1:i1-1, j0-1:j1-1))/(2*blk%dl(xdir)) &
+                     + (state%V(magy_var, i0:i1, j0:j1) + state%V(magy_var, i0-1:i1-1, j0:j1) &
+                      - state%V(magy_var, i0:i1, j0-1:j1-1) - state%V(magy_var, i0-1:i1-1, j0-1:j1-1))/(2*blk%dl(ydir))
+            end if
+        else
+            do i_dim=1,ndim
+                offsets = 0
+                offsets(i_dim) = 1
+                ii = offsets(xdir)
+                jj = offsets(ydir)
+                if (sim_FLICDorder == 4) then
+                    ! 5 point, 4th order central difference
+                    divb = divb + 1/(12*blk%dl(i_dim))*&
+                        (- state%V(magx_var+i_dim-1,&
+                               blk%strtIdx(xdir)+2*ii:blk%stopIdx(xdir)+2*ii,&
+                               blk%strtIdx(ydir)+2*jj:blk%stopIdx(ydir)+2*jj)&
+                       + 8*state%V(magx_var+i_dim-1,&
+                               blk%strtIdx(xdir)+ii:blk%stopIdx(xdir)+ii,&
+                               blk%strtIdx(ydir)+jj:blk%stopIdx(ydir)+jj)&
+                       - 8*state%V(magx_var+i_dim-1,&
+                               blk%strtIdx(xdir)-ii:blk%stopIdx(xdir)-ii,&
+                               blk%strtIdx(ydir)-jj:blk%stopIdx(ydir)-jj)&
+                       + state%V(magx_var+i_dim-1,&
+                               blk%strtIdx(xdir)-2*ii:blk%stopIdx(xdir)-2*ii,&
+                               blk%strtIdx(ydir)-2*jj:blk%stopIdx(ydir)-2*jj))
+                else
+                    ! 3 point, 2nd order central difference
+                    divb = divb + 1/(2*blk%dl(i_dim))*&
+                            (state%V(magx_var+i_dim-1,&
+                                   blk%strtIdx(xdir)+ii:blk%stopIdx(xdir)+ii,&
+                                   blk%strtIdx(ydir)+jj:blk%stopIdx(ydir)+jj)&
+                           - state%V(magx_var+i_dim-1,&
+                                   blk%strtIdx(xdir)-ii:blk%stopIdx(xdir)-ii,&
+                                   blk%strtIdx(ydir)-jj:blk%stopIdx(ydir)-jj))
+                end if
+            end do
+        end if
 
         !*****! write data to datasets
         call h5dwrite_f(dset_id_dens, H5T_NATIVE_DOUBLE, dens, data_dims_2d, error)

@@ -16,6 +16,10 @@ sim_cfl = 0.5
 sim_tmax = 1.0
 sim_nstepmax = 1000000
 sim_forceHydro = .true.
+sim_FLICDorder = 2 # order of FLICDdivB, the div(B) control (2 or 4)
+sim_divBscheme = 'fluxcd' # div(B) kept at round off: 'fluxcd' (cell centered) or 'fluxct' (corner centered)
+sim_hyperdiffusionStrength = 0.0 # damping rate of grid scale Bx, By in units of max wave speed/dx. 0 turns it off
+sim_hyperdiffusionOrder = 6 # order of the derivative in the hyperdiffusion of Bx, By (2, 4, 6, or 8)
 
 ## =============================
 ## input/output parameters
@@ -40,6 +44,7 @@ grid_yEnd =  2.0
 ## =============================
 GP_maxRadius = 3
 GP_ellOverDelta = 6.0 # ell/min(dx,dy)
+GP_ell = 0.0 # if positive, ell in the units of the domain. Overrides GP_ellOverDelta
 
 
 ## =============================

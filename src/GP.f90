@@ -1,7 +1,7 @@
 module GP
 
     use definitions, only: ndim, qp, qp_pi, max_string_length, xdir, ydir, north, south, east, west, nfaces
-    use readParamFile, only: readParamFile_int, readParamFile_quadPrecisionReal
+    use readParamFile, only: readParamFile_int, readParamFile_quadPrecisionReal, readParamFile_isPresent
     use linAlgQuadPrecision, only: linAlgQuadPrecision_solveSPD
 
     implicit none
@@ -19,6 +19,8 @@ module GP
     public :: GP_predictionVectors
     public :: GP_quadratureWeights
     public :: GP_stencIdxs
+    public :: GP_faceToCellWeights
+    public :: GP_faceAvgToCornerWeights
 
     ! public routines
     public :: GP_init
@@ -31,6 +33,24 @@ module GP
     integer, allocatable :: GP_stencIdxs(:,:,:)
     real, allocatable :: GP_predictionVectors(:,:,:,:)
     real, allocatable, dimension(:,:) :: GP_quadraturePoints, GP_quadratureWeights
+
+    ! Weights that map the values of a quantity at the 4 faces at x_{i-3/2},
+    ! x_{i-1/2}, x_{i+1/2}, and x_{i+3/2} to its average over cell i, for each
+    ! direction (the same weights apply to the y faces of cell j). Used by
+    ! the 4th order FLICDdivB to build cell averages of the electric field
+    ! from the Riemann fluxes. The 4th order flux-CT scheme uses the same
+    ! weights to average the electric field at 4 cell corners along a face
+    ! over that face.
+    ! (face, direction)
+    real :: GP_faceToCellWeights(4, ndim)
+
+    ! Weights that map the averages of a quantity over 4 adjacent intervals one
+    ! grid spacing wide, two on either side of a point, to its value at that
+    ! point. Used by the 4th order flux-CT scheme to get the electric field at
+    ! a cell corner from the Riemann fluxes on the 4 nearest faces along a line
+    ! of faces through that corner.
+    ! (face, direction)
+    real :: GP_faceAvgToCornerWeights(4, ndim)
 
 contains
 
@@ -63,8 +83,30 @@ contains
         nGrid(ydir) = readParamFile_int(paramfile, "grid_Ny")
         dl(xdir) = (domainEnd(xdir)-domainBeg(xdir))/nGrid(xdir)
         dl(ydir) = (domainEnd(ydir)-domainBeg(ydir))/nGrid(ydir)
-        ell = readParamFile_quadPrecisionReal(paramfile, "GP_ellOverDelta")*MINVAL(dl)
+        ! Length scale of the squared exponential kernel. If GP_ell is present
+        ! and positive it sets ell directly, in the same units as the domain.
+        ! Otherwise ell is GP_ellOverDelta times the smallest grid spacing.
+        ! With ell/delta held fixed the prediction vectors are identical on
+        ! every grid and don't reproduce linear data exactly. This leaves an
+        ! O(delta) error in the scheme that eventually stops the convergence
+        ! rate from reaching 2*GP_maxRadius+1. That error is proportional to
+        ! (delta/ell)^(2*GP_maxRadius), so holding ell fixed as the grid is
+        ! refined makes it O(delta^(2*GP_maxRadius+1)).
+        ell = -1.0_qp
+        if (readParamFile_isPresent(paramfile, "GP_ell")) then
+            ell = readParamFile_quadPrecisionReal(paramfile, "GP_ell")
+        end if
+        if (ell <= 0.0_qp) then
+            ell = readParamFile_quadPrecisionReal(paramfile, "GP_ellOverDelta")*MINVAL(dl)
+        end if
         print*, "ell: ", ell
+        print*, "ell/min(dx,dy): ", ell/MINVAL(dl)
+
+        ! face to cell average and face average to corner weights in each direction
+        do i=1,ndim
+            GP_faceToCellWeights(:,i) = REAL(GP_faceToCellPredVect(dl(i), ell))
+            GP_faceAvgToCornerWeights(:,i) = REAL(GP_faceAvgToCornerPredVect(dl(i), ell))
+        end do
 
         GP_maxRadius = readParamFile_int(paramfile, "GP_maxRadius")
         allocate(GP_nStenc(GP_maxRadius))
@@ -379,5 +421,106 @@ contains
         predVect = linAlgQuadPrecision_solveSPD(Kcov, Kstr)
 
     end function GP_volAvgToPointPredVect
+
+    pure function GP_faceToCellPredVect(delta, ell) result(predVect)
+        ! function:     GP_faceToCellPredVect
+        ! purpose:      Construct the 1D Gaussian process prediction vector for
+        !               the average of a quantity over a cell of width delta
+        !               centered at 0, given its pointwise values at the faces
+        !               at -3*delta/2, -delta/2, delta/2, and 3*delta/2.
+        !               The data is pointwise in the direction normal to the
+        !               faces only (e.g. Riemann fluxes, which are averages along
+        !               the face), so the problem is one dimensional.
+        !
+        !               Like the reconstruction, the weights only reproduce
+        !               the cell averages of quadratics up to an error that scales
+        !               like (delta/ell)^2, so they are 4th order accurate when
+        !               ell is held fixed and 2nd order when ell/delta is.
+        !
+        ! Inputs:       - delta (quadruple precision real) the width of the cell
+        !               - ell (quadruple precision real) the length scale of the
+        !                 squared exponential kernel
+        !
+        ! Outputs:      - predVect(4) (quadruple precision real) the weights of the
+        !                 four face values, normalized to sum to 1
+        ! ------------------------------------------------------------
+        implicit none
+        real(qp), intent(in) :: delta, ell
+        real(qp) :: predVect(4)
+        ! local variables
+        real(qp) :: xf(4), Kcov(4,4), Kstr(4)
+        integer :: i, j
+
+        xf = [-1.5_qp, -0.5_qp, 0.5_qp, 1.5_qp]*delta
+
+        do i=1,4
+            ! covariance between the pointwise values at two faces
+            do j=1,4
+                Kcov(i,j) = EXP(-(xf(i)-xf(j))**2/(2._qp*ell**2))
+            end do
+            ! covariance between the cell average and the pointwise value at a face
+            Kstr(i) = SQRT(qp_pi/2._qp)*(ell/delta) &
+                *(ERF((xf(i)+delta/2._qp)/(SQRT(2._qp)*ell)) - ERF((xf(i)-delta/2._qp)/(SQRT(2._qp)*ell)))
+        end do
+
+        predVect = linAlgQuadPrecision_solveSPD(Kcov, Kstr)
+        predVect = predVect/SUM(predVect)
+
+    end function GP_faceToCellPredVect
+
+    pure function GP_faceAvgToCornerPredVect(delta, ell) result(predVect)
+        ! function:     GP_faceAvgToCornerPredVect
+        ! purpose:      Construct the 1D Gaussian process prediction vector for
+        !               the pointwise value of a quantity at 0 given its averages
+        !               over the 4 intervals of width delta centered at
+        !               -3*delta/2, -delta/2, delta/2, and 3*delta/2. These are the
+        !               4 faces nearest a cell corner along a line of faces through
+        !               it, and the data are Riemann fluxes, which are averages
+        !               along the face, so the problem is one dimensional. This is
+        !               the 1D version of the GP reconstruction of pointwise values
+        !               from cell averages.
+        !
+        !               In the polynomial limit (ell -> infinity) the weights are
+        !               (-1, 7, 7, -1)/12. Like GP_faceToCellPredVect they are 4th
+        !               order accurate when ell is held fixed and 2nd order when
+        !               ell/delta is.
+        !
+        ! Inputs:       - delta (quadruple precision real) the width of the faces
+        !               - ell (quadruple precision real) the length scale of the
+        !                 squared exponential kernel
+        !
+        ! Outputs:      - predVect(4) (quadruple precision real) the weights of the
+        !                 four face averages, normalized to sum to 1
+        ! ------------------------------------------------------------
+        implicit none
+        real(qp), intent(in) :: delta, ell
+        real(qp) :: predVect(4)
+        ! local variables
+        real(qp) :: xf(4), Kcov(4,4), Kstr(4), sep, r1, r2, r5
+        integer :: i, j
+
+        xf = [-1.5_qp, -0.5_qp, 0.5_qp, 1.5_qp]*delta
+
+        do i=1,4
+            ! covariance between the averages over two faces (the 1D version of
+            ! GP_volAvgToVolAvgSqExpKernel)
+            do j=1,4
+                sep = xf(i)-xf(j)
+                r1 = (sep+delta)/(SQRT(2._qp)*ell)
+                r2 = (sep-delta)/(SQRT(2._qp)*ell)
+                r5 = sep/(SQRT(2._qp)*ell)
+                Kcov(i,j) = SQRT(qp_pi)*ell**2/delta**2 * &
+                    (r1*ERF(r1) + r2*ERF(r2) + (EXP(-r1**2) + EXP(-r2**2))/SQRT(qp_pi) &
+                     - 2._qp*(r5*ERF(r5) + EXP(-r5**2)/SQRT(qp_pi)))
+            end do
+            ! covariance between the average over a face and the pointwise value at 0
+            Kstr(i) = SQRT(qp_pi/2._qp)*(ell/delta) &
+                *(ERF((xf(i)+delta/2._qp)/(SQRT(2._qp)*ell)) - ERF((xf(i)-delta/2._qp)/(SQRT(2._qp)*ell)))
+        end do
+
+        predVect = linAlgQuadPrecision_solveSPD(Kcov, Kstr)
+        predVect = predVect/SUM(predVect)
+
+    end function GP_faceAvgToCornerPredVect
 
 end module GP
