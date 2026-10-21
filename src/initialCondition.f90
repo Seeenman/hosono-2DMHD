@@ -8,16 +8,23 @@
 ! to their cell averages, computed with a 4x4 Gauss-Legendre quadrature
 ! rule. Setting the cell averages to the pointwise values at cell centers
 ! instead would introduce an O(dx^2) error into the initial condition.
+!
+! An initial condition can instead give Bx and By through a pointwise
+! vector potential Az. They are then the discrete curl of Az that the
+! div(B) control takes (FLICDdivB_curl), so the divergence it preserves
+! starts at round off rather than at the truncation error of the cell
+! averages of B, which the scheme would otherwise keep for all time.
 
 module initialCondition
 
     use definitions
     use readParamFile, only: readParamFile_real, readParamFile_char
-    use simulation, only: sim_gamma
+    use simulation, only: sim_gamma, sim_divBschemeID, sim_fluxCT
     use boundaryConditions, only: boundaryConditions_applyBlk
     use convert, only: convert_prim2cons, convert_cons2prim
     use gridBlock, only: gridBlock_t
     use gridState, only: gridState_t
+    use FLICDdivB, only: FLICDdivB_curl
 
     implicit none
 
@@ -34,6 +41,23 @@ module initialCondition
         end function pointwiseIC_t
     end interface
 
+    ! interface for the vector potential Az of an initial condition at a point
+    abstract interface
+        pure function pointwiseA_t(x, y) result(A)
+            real, intent(in) :: x, y
+            real :: A
+        end function pointwiseA_t
+    end interface
+
+    ! 4 point Gauss-Legendre rule on [-1/2, 1/2] used for cell averages. The weights
+    ! sum to 1. These are the same points and weights used for a GP radius of 3 in
+    ! GP_init, but are defined here so that they are available for every GP_maxRadius
+    real, parameter :: gl_a = 0.5*SQRT(3.0/7.0 + 2.0/7.0*SQRT(6.0/5.0))
+    real, parameter :: gl_b = 0.5*SQRT(3.0/7.0 - 2.0/7.0*SQRT(6.0/5.0))
+    real, parameter :: gl_xi(4) = [-gl_a, -gl_b, gl_b, gl_a]
+    real, parameter :: gl_w(4)  = [(18.0-SQRT(30.0))/72.0, (18.0+SQRT(30.0))/72.0, &
+                                   (18.0+SQRT(30.0))/72.0, (18.0-SQRT(30.0))/72.0]
+
     ! explosion2d and sedov2d parameters
     real :: shockCenter_x, shockCenter_y, shockRad
     real, dimension(nPrimVars) :: V_ins, V_out
@@ -46,6 +70,10 @@ module initialCondition
 
     ! CPAlfvenWave2d parameters
     real :: wave_dens, wave_pres, wave_Bpar, wave_amp, wave_kx, wave_ky
+
+    ! fieldLoop2d parameters
+    real :: loop_A0, loop_R, loop_center_x, loop_center_y, &
+            loop_dens, loop_pres, loop_velx, loop_vely, loop_velz
 
 contains
 
@@ -68,6 +96,8 @@ contains
 
         character(len=max_string_length) :: IC_type
         procedure(pointwiseIC_t), pointer :: Vpoint => null()
+        ! only for initial conditions that give B through a vector potential
+        procedure(pointwiseA_t), pointer :: Apoint => null()
 
         write(*,*) "=============================================================="
         write(*,*) "Setting initial conditions"
@@ -92,6 +122,10 @@ contains
         else if (trim(IC_type)=="CPAlfvenWave2d") then
             call CPAlfvenWave2d_init(paramfile, blk)
             Vpoint => CPAlfvenWave2d
+        else if (trim(IC_type)=="fieldLoop2d") then
+            call fieldLoop2d_init(paramfile, blk)
+            Vpoint => fieldLoop2d
+            Apoint => fieldLoop2dA
         else
             write(*,*) "=========================================================================="
             write(*,*) "Unrecognized choice of initial condition: ", trim(IC_type)
@@ -102,6 +136,7 @@ contains
         end if
 
         call setCellAverages(blk, state, Vpoint)
+        if (associated(Apoint)) call setBfromVectorPotential(blk, state, Apoint)
 
         ! update boundary conditions because we have only set interior cells so far
         call boundaryConditions_applyBlk(blk, state%U)
@@ -127,9 +162,7 @@ contains
         !
         !               A 4 point Gauss-Legendre rule is exact for polynomials
         !               of degree 7, so the cell averages are accurate to
-        !               O(dx^8). These are the same points and weights used for
-        !               a GP radius of 3 in GP_init, but are defined here so
-        !               that they are available for every GP_maxRadius.
+        !               O(dx^8).
         !
         ! Inputs:       - blk (gridBlock_t) the block to set the initial
         !                 condition on
@@ -148,12 +181,6 @@ contains
         type(gridState_t), intent(in out) :: state
         procedure(pointwiseIC_t) :: Vpoint
         ! local variables
-        ! 4 point Gauss-Legendre rule on [-1/2, 1/2]. The weights sum to 1
-        real, parameter :: a = 0.5*SQRT(3.0/7.0 + 2.0/7.0*SQRT(6.0/5.0))
-        real, parameter :: b = 0.5*SQRT(3.0/7.0 - 2.0/7.0*SQRT(6.0/5.0))
-        real, parameter :: xi(4) = [-a, -b, b, a]
-        real, parameter :: w(4)  = [(18.0-SQRT(30.0))/72.0, (18.0+SQRT(30.0))/72.0, &
-                                    (18.0+SQRT(30.0))/72.0, (18.0-SQRT(30.0))/72.0]
         real :: xq, yq
         integer :: i, j, qx, qy
 
@@ -161,10 +188,10 @@ contains
             do i=blk%strtIdx(xdir), blk%stopIdx(xdir)
                 state%U(:,i,j) = 0.0
                 do qy=1,4
-                    yq = blk%y(j) + xi(qy)*blk%dl(ydir)
+                    yq = blk%y(j) + gl_xi(qy)*blk%dl(ydir)
                     do qx=1,4
-                        xq = blk%x(i) + xi(qx)*blk%dl(xdir)
-                        state%U(:,i,j) = state%U(:,i,j) + w(qx)*w(qy)*convert_prim2cons(Vpoint(xq, yq))
+                        xq = blk%x(i) + gl_xi(qx)*blk%dl(xdir)
+                        state%U(:,i,j) = state%U(:,i,j) + gl_w(qx)*gl_w(qy)*convert_prim2cons(Vpoint(xq, yq))
                     end do
                 end do
                 state%V(:,i,j) = convert_cons2prim(state%U(:,i,j))
@@ -172,6 +199,77 @@ contains
         end do
 
     end subroutine setCellAverages
+
+    subroutine setBfromVectorPotential(blk, state, Apoint)
+        ! purpose:      Replace Bx and By in every interior cell with the discrete
+        !               curl of the vector potential Az zhat that the div(B) control
+        !               takes (FLICDdivB_curl), so that the divergence it preserves
+        !               is zero to round off. Az is sampled where FLICDdivB_curl
+        !               expects it: cell averages (from the same quadrature as
+        !               setCellAverages) for flux-CD, point values at the corners for
+        !               flux-CT.
+        !
+        !               The in plane B from the pointwise initial condition must be
+        !               zero, so that the total energy of the cell averages only
+        !               needs the magnetic energy of the new B added to it.
+        !
+        ! Inputs:       - blk (gridBlock_t) the block to set the initial
+        !                 condition on
+        !               - state (gridState_t) the fluid state on blk, with the cell
+        !                 averages of the conservative variables already set
+        !               - Apoint (pointwiseA_t) function returning Az at a point (x,y)
+        !
+        ! Outputs:      - state%U (real array) Bx, By, and the total energy updated in
+        !                 every interior cell
+        !               - state%V (real array) primitive variables recomputed from
+        !                 state%U in every interior cell
+        ! ------------------------------------------------------------
+        implicit none
+        type(gridBlock_t), intent(in) :: blk
+        type(gridState_t), intent(in out) :: state
+        procedure(pointwiseA_t) :: Apoint
+        ! local variables
+        ! leading dimension of 1 so that boundaryConditions_applyBlk can fill it
+        real, allocatable :: Az(:,:,:), B(:,:,:)
+        real :: xq, yq
+        integer :: i, j, qx, qy
+
+        allocate(Az(1, blk%minIdx(xdir):blk%maxIdx(xdir), &
+                       blk%minIdx(ydir):blk%maxIdx(ydir)))
+        allocate(B(magx_var:magy_var, blk%minIdx(xdir):blk%maxIdx(xdir), &
+                                      blk%minIdx(ydir):blk%maxIdx(ydir)))
+        Az = 0.0
+
+        ! Az in the interior, its guard cells come from the boundary conditions
+        do j=blk%strtIdx(ydir), blk%stopIdx(ydir)
+            do i=blk%strtIdx(xdir), blk%stopIdx(xdir)
+                if (sim_divBschemeID == sim_fluxCT) then
+                    ! the corner (i-1/2,j-1/2)
+                    Az(1,i,j) = Apoint(blk%x(i) - 0.5*blk%dl(xdir), blk%y(j) - 0.5*blk%dl(ydir))
+                else
+                    do qy=1,4
+                        yq = blk%y(j) + gl_xi(qy)*blk%dl(ydir)
+                        do qx=1,4
+                            xq = blk%x(i) + gl_xi(qx)*blk%dl(xdir)
+                            Az(1,i,j) = Az(1,i,j) + gl_w(qx)*gl_w(qy)*Apoint(xq, yq)
+                        end do
+                    end do
+                end if
+            end do
+        end do
+        call boundaryConditions_applyBlk(blk, Az)
+
+        call FLICDdivB_curl(blk, Az, B)
+
+        do j=blk%strtIdx(ydir), blk%stopIdx(ydir)
+            do i=blk%strtIdx(xdir), blk%stopIdx(xdir)
+                state%U(magx_var:magy_var,i,j) = B(:,i,j)
+                state%U(ener_var,i,j) = state%U(ener_var,i,j) + 0.5*SUM(B(:,i,j)**2)
+                state%V(:,i,j) = convert_cons2prim(state%U(:,i,j))
+            end do
+        end do
+
+    end subroutine setBfromVectorPotential
 
     subroutine explosion2d_init(paramfile)
         implicit none
@@ -392,5 +490,61 @@ contains
         V(pres_var) =  wave_pres
 
     end function CPAlfvenWave2d
+
+    subroutine fieldLoop2d_init(paramfile, blk)
+        ! Initial conditions for the 2D field loop advection test (Gardiner and
+        ! Stone 2005 "An unsplit Godunov method for ideal MHD via constrained
+        ! transport", section 5.1). A weak loop of magnetic field (beta ~ 1e6
+        ! for the standard parameters) is advected by a uniform flow, so the exact
+        ! solution is the initial condition moved by velocity*time. The decay of
+        ! the magnetic energy measures the numerical resistivity of the scheme.
+        ! The loop is at the center of the domain.
+        implicit none
+        character(len=max_string_length), intent(in) :: paramfile
+        type(gridBlock_t), intent(in) :: blk
+
+        ! read required values from parameter file
+        loop_A0   = readParamFile_real(paramfile, "IC_A0")
+        loop_R    = readParamFile_real(paramfile, "IC_R")
+        loop_dens = readParamFile_real(paramfile, "IC_dens")
+        loop_pres = readParamFile_real(paramfile, "IC_pres")
+        loop_velx = readParamFile_real(paramfile, "IC_velx")
+        loop_vely = readParamFile_real(paramfile, "IC_vely")
+        loop_velz = readParamFile_real(paramfile, "IC_velz")
+
+        loop_center_x = 0.5*(blk%domainBeg(xdir) + blk%domainEnd(xdir))
+        loop_center_y = 0.5*(blk%domainBeg(ydir) + blk%domainEnd(ydir))
+
+    end subroutine fieldLoop2d_init
+
+    pure function fieldLoop2d(x, y) result(V)
+        ! everything but the in plane B, which comes from fieldLoop2dA
+        implicit none
+        real, intent(in) :: x, y
+        real :: V(nPrimVars)
+
+        V = 0.0
+        V(dens_var) = loop_dens
+        V(velx_var) = loop_velx
+        V(vely_var) = loop_vely
+        V(velz_var) = loop_velz
+        V(pres_var) = loop_pres
+
+    end function fieldLoop2d
+
+    pure function fieldLoop2dA(x, y) result(A)
+        ! Az = A0 (R - r) inside the loop and 0 outside, so the field
+        ! B = (dAz/dy, -dAz/dx) has magnitude A0 inside the loop and its
+        ! field lines are circles around the center
+        implicit none
+        real, intent(in) :: x, y
+        real :: A
+        ! local variables
+        real :: r
+
+        r = SQRT((x - loop_center_x)**2 + (y - loop_center_y)**2)
+        A = loop_A0*MAX(loop_R - r, 0.0)
+
+    end function fieldLoop2dA
 
 end module initialCondition

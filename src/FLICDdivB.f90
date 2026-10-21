@@ -13,7 +13,7 @@ module FLICDdivB
 
     private
 
-    public :: FLICDdivB_fluxCorrections, FLICDdivB_hyperdiffusion
+    public :: FLICDdivB_fluxCorrections, FLICDdivB_hyperdiffusion, FLICDdivB_curl
 
 contains
 
@@ -435,5 +435,82 @@ contains
         !$omp end parallel do
 
     end subroutine FLICDdivB_hyperdiffusion
+
+    subroutine FLICDdivB_curl(blk, Az, B)
+        ! purpose:   Bx and By as the discrete curl of a vector potential Az zhat,
+        !            the same discrete curl that the update of B takes of -Ez in the
+        !            fluxCorrections routines. The divergence that FLICDdivB preserves
+        !            is then zero to round off, which is what an initial condition needs
+        !            since the scheme keeps whatever divergence it starts with.
+        !
+        !            flux-CD: Az is at cell centers and
+        !              Bx = D(Az) along y,  By = -D(Az) along x,
+        !            with D the 3 point (2nd order) or 5 point (4th order) central
+        !            difference. Given cell averages of Az, B is a cell average to
+        !            the order of D.
+        !
+        !            flux-CT: Az is at the corner (i-1/2,j-1/2) and
+        !              Bx_{i,j} =  sum_k a_k(x) (Az_{i+k-2,j+1} - Az_{i+k-2,j})/dy
+        !              By_{i,j} = -sum_k a_k(y) (Az_{i+1,j+k-2} - Az_{i,j+k-2})/dx
+        !            with a = GP_faceToCellWeights at 4th order or (0, 1/2, 1/2, 0) at
+        !            2nd order. Given point values of Az, each difference is the exact
+        !            average of B over a face and the weights turn it into a cell
+        !            average, so B is a cell average to the order of a.
+        !
+        ! Inputs:    - blk (gridBlock_t) the block
+        !            - Az (real array) the vector potential, cell averages at cell
+        !              centers for flux-CD or point values at corners for flux-CT,
+        !              filled 2 guard cells deep
+        !
+        ! Outputs:   - B (real array) Bx and By in the interior cells, zero in the
+        !              guard cells
+        ! ------------------------------------------------------------
+        implicit none
+        type(gridBlock_t), intent(in) :: blk
+        real, intent(in) :: Az(1, blk%minIdx(xdir):blk%maxIdx(xdir), &
+                                  blk%minIdx(ydir):blk%maxIdx(ydir))
+        real, intent(out) :: B(magx_var:magy_var, &
+                               blk%minIdx(xdir):blk%maxIdx(xdir), &
+                               blk%minIdx(ydir):blk%maxIdx(ydir))
+        ! local variables
+        real :: d(-2:2), ax(4), ay(4)
+        integer :: k, i, j
+
+        B = 0.0
+        if (sim_divBschemeID == sim_fluxCT) then
+            if (sim_FLICDorder == 4) then
+                ax = GP_faceToCellWeights(:, xdir)
+                ay = GP_faceToCellWeights(:, ydir)
+            else
+                ax = [0.0, 0.5, 0.5, 0.0]
+                ay = ax
+            end if
+            do j=blk%strtIdx(ydir), blk%stopIdx(ydir)
+                do i=blk%strtIdx(xdir), blk%stopIdx(xdir)
+                    do k=1, 4
+                        B(magx_var,i,j) = B(magx_var,i,j) &
+                            + ax(k)*(Az(1,i+k-2,j+1) - Az(1,i+k-2,j))/blk%dl(ydir)
+                        B(magy_var,i,j) = B(magy_var,i,j) &
+                            - ay(k)*(Az(1,i+1,j+k-2) - Az(1,i,j+k-2))/blk%dl(xdir)
+                    end do
+                end do
+            end do
+        else
+            if (sim_FLICDorder == 4) then
+                d = [1.0, -8.0, 0.0, 8.0, -1.0]/12.0
+            else
+                d = [0.0, -0.5, 0.0, 0.5, 0.0]
+            end if
+            do j=blk%strtIdx(ydir), blk%stopIdx(ydir)
+                do i=blk%strtIdx(xdir), blk%stopIdx(xdir)
+                    do k=-2, 2
+                        B(magx_var,i,j) = B(magx_var,i,j) + d(k)*Az(1,i,j+k)/blk%dl(ydir)
+                        B(magy_var,i,j) = B(magy_var,i,j) - d(k)*Az(1,i+k,j)/blk%dl(xdir)
+                    end do
+                end do
+            end do
+        end if
+
+    end subroutine FLICDdivB_curl
 
 end module FLICDdivB

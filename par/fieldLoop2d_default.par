@@ -1,0 +1,69 @@
+## =============================
+## name the simulation and data files
+## =============================
+sim_dataFileBaseName = 'data/fieldLoop2d'
+
+## =============================
+## simulation parameters
+## =============================
+sim_gamma = 1.66666666666666667
+sim_smallPressure = 1.0e-12
+sim_smallEnergy = 1.0e-12
+sim_smallDensity = 1.0e-12
+sim_smallB = 1.0e-12
+sim_riemannSolver = 'hllc'
+sim_cfl = 0.8
+sim_tmax = 2.0 # two crossings of the domain, the exact solution at tmax is the initial condition
+sim_nstepmax = 1000000
+sim_forceHydro = .false.
+sim_FLICDorder = 4 # order of FLICDdivB, the div(B) control (2 or 4)
+sim_divBscheme = 'fluxct' # div(B) kept at round off: 'fluxcd' (cell centered) or 'fluxct' (corner centered)
+sim_hyperdiffusionStrength = 0.0 # damping rate of grid scale Bx, By in units of max wave speed/dx. 0 turns it off
+sim_hyperdiffusionOrder = 6 # order of the derivative in the hyperdiffusion of Bx, By (2, 4, 6, or 8)
+
+## =============================
+## input/output parameters
+## =============================
+sim_outputFreqTime = 0.1 # positive real number. Negative or zero if not used
+sim_outputFreqStep = 0 # positive integer. Negative or zero if not used
+sim_outputHdf5 = .true.
+sim_outputAscii = .false.
+
+## =============================
+## grid parameters
+## =============================
+## The domain and grid of Gardiner and Stone 2005. With velocity (2, 1) the
+## loop crosses the domain once in each direction per unit time.
+## Nx = 2*Ny gives square cells.
+grid_Nx = 128 # number of cells
+grid_Ny = 64 # number of cells
+grid_xBeg = -1.0
+grid_xEnd =  1.0
+grid_yBeg = -0.5
+grid_yEnd =  0.5
+
+## =============================
+## GP (Guassian process) parameters
+## =============================
+GP_maxRadius = 3
+GP_ellOverDelta = 6.0 # ell/min(dx,dy)
+GP_ell = 0.0 # if positive, ell in the units of the domain. Overrides GP_ellOverDelta
+
+## =============================
+## Initial Conditions (ICs) for
+## 2D field loop advection
+## test problem
+## =============================
+IC_type = 'fieldLoop2d'
+IC_A0 = 1.0e-3 # magnitude of B inside the loop (Az = A0*(R - r))
+IC_R = 0.3 # radius of the loop, centered in the domain
+IC_dens = 1.0
+IC_pres = 1.0
+IC_velx = 2.0
+IC_vely = 1.0
+IC_velz = 0.0 # if nonzero, Bz should stay 0 but grows like velz times the div(B) implied by the fluxes of Bz
+
+## =============================
+## Boundary Conditions (BCs)
+## =============================
+sim_BC = 'periodic'
