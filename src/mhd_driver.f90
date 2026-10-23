@@ -5,6 +5,7 @@ program mhd_driver
     use definitions, only: max_string_length
     use simulation, only: simulation_init, simulation_finalize, sim_tmax, sim_nstepmax
     use GP, only: GP_init, GP_finalize, GP_nQuadratureMax, GP_maxRadius
+    use GPCT, only: GPCT_init
     use grid, only: grid_init, grid_finalize, grid_block, grid_state
     use initialCondition, only: initialCondition_set
     use output, only: output_write
@@ -44,6 +45,12 @@ program mhd_driver
     ! module
     ! ----------------------------------------------------
     call GP_init(paramfile)
+
+    ! ----------------------------------------------------
+    ! Set the stencils and weights of the GPCT div(B)
+    ! control, which the number of guard cells depends on
+    ! ----------------------------------------------------
+    call GPCT_init(paramfile)
 
     ! ----------------------------------------------------
     ! Allocate the global grid variables and arrays

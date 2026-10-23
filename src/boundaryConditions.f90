@@ -211,10 +211,10 @@ contains
                 else
                     CYCLE ! interior cell, handled through its guard cell image
                 end if
-                ! propagate recomputeFLICD flag
-                eitherRecomp = blk%recomputeFLICD(i,j) .or. blk%recomputeFLICD(ip,j)
-                blk%recomputeFLICD(i, j) = eitherRecomp
-                blk%recomputeFLICD(ip,j) = eitherRecomp
+                ! propagate recomputeUpdate flag
+                eitherRecomp = blk%recomputeUpdate(i,j) .or. blk%recomputeUpdate(ip,j)
+                blk%recomputeUpdate(i, j) = eitherRecomp
+                blk%recomputeUpdate(ip,j) = eitherRecomp
                 ! propagate recompute flag
                 eitherRecomp = blk%recompute(i,j) .or. blk%recompute(ip,j)
                 blk%recompute(i, j) = eitherRecomp
@@ -236,10 +236,10 @@ contains
                 CYCLE ! interior row, handled through its guard row image
             end if
             do i=blk%minIdx(xdir), blk%maxIdx(xdir)
-                ! propagate recomputeFLICD flag
-                eitherRecomp = blk%recomputeFLICD(i,j) .or. blk%recomputeFLICD(i,jp)
-                blk%recomputeFLICD(i,j ) = eitherRecomp
-                blk%recomputeFLICD(i,jp) = eitherRecomp
+                ! propagate recomputeUpdate flag
+                eitherRecomp = blk%recomputeUpdate(i,j) .or. blk%recomputeUpdate(i,jp)
+                blk%recomputeUpdate(i,j ) = eitherRecomp
+                blk%recomputeUpdate(i,jp) = eitherRecomp
                 ! propagate recompute flag
                 eitherRecomp = blk%recompute(i,j) .or. blk%recompute(i,jp)
                 blk%recompute(i,j ) = eitherRecomp

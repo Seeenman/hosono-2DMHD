@@ -10,4 +10,4 @@ grid_yBeg = 0.0
 grid_yEnd = 1.0
 
 GP_maxRadius = 3
-GP_ellOverDelta = 2.0 # ell/min(dx,dy)
+GP_ell = 0.25 # length scale of the GP kernel in the units of the domain (2 cells of this grid)

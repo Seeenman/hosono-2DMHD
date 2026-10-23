@@ -2,7 +2,7 @@ module GP
 
     use definitions, only: ndim, qp, qp_pi, max_string_length, xdir, ydir, north, south, east, west, nfaces
     use readParamFile, only: readParamFile_int, readParamFile_quadPrecisionReal
-    use linAlgQuadPrecision, only: linAlgQuadPrecision_solveSPD
+    use linAlgQuadPrecision, only: linAlgQuadPrecision_solveSPD, linAlgQuadPrecision_leastSquares
 
     implicit none
 
@@ -19,10 +19,12 @@ module GP
     public :: GP_predictionVectors
     public :: GP_quadratureWeights
     public :: GP_stencIdxs
+    public :: GP_ell
 
     ! public routines
     public :: GP_init
     public :: GP_finalize
+    public :: GP_sqExpPredVect
 
     ! Gaussian Process Global variables
     integer :: GP_maxRadius
@@ -31,6 +33,9 @@ module GP
     integer, allocatable :: GP_stencIdxs(:,:,:)
     real, allocatable :: GP_predictionVectors(:,:,:,:)
     real, allocatable, dimension(:,:) :: GP_quadraturePoints, GP_quadratureWeights
+
+    ! length scale of the squared exponential kernel, in the units of the domain
+    real(qp) :: GP_ell
 
 contains
 
@@ -47,7 +52,6 @@ contains
         ! local variables
         real(qp), allocatable :: XX(:,:), XXstr(:,:), predVect(:,:), quadraturePoints(:)
         real(qp), dimension(ndim) :: domainBeg, domainEnd, nGrid, dl
-        real(qp) :: ell
         integer :: i, j, rr, counter
         integer :: nq, np, ns
 
@@ -63,8 +67,21 @@ contains
         nGrid(ydir) = readParamFile_int(paramfile, "grid_Ny")
         dl(xdir) = (domainEnd(xdir)-domainBeg(xdir))/nGrid(xdir)
         dl(ydir) = (domainEnd(ydir)-domainBeg(ydir))/nGrid(ydir)
-        ell = readParamFile_quadPrecisionReal(paramfile, "GP_ellOverDelta")*MINVAL(dl)
-        print*, "ell: ", ell
+        ! Length scale of the squared exponential kernel, in the same units as
+        ! the domain. It is held fixed as the grid is refined: with ell/delta
+        ! held fixed instead, the prediction vectors would be identical on every
+        ! grid and wouldn't reproduce polynomials exactly, which leaves an error
+        ! that stops the convergence rate short of the order of the method (2nd
+        ! order for the GPCT weights, see GPCT.f90).
+        GP_ell = readParamFile_quadPrecisionReal(paramfile, "GP_ell")
+        if (GP_ell <= 0.0_qp) then
+            write(*,*) "==================================================================="
+            write(*,*) "GP_ell must be positive, it is set to ", REAL(GP_ell)
+            write(*,*) "==================================================================="
+            stop
+        end if
+        print*, "ell: ", REAL(GP_ell)
+        print*, "ell/min(dx,dy): ", REAL(GP_ell/MINVAL(dl))
 
         GP_maxRadius = readParamFile_int(paramfile, "GP_maxRadius")
         allocate(GP_nStenc(GP_maxRadius))
@@ -165,7 +182,7 @@ contains
             XXstr(ydir, (west-1)*nq+1:west*nq) = quadraturePoints*dl(ydir)
 
             allocate(predVect(ns, np))
-            predVect = GP_volAvgToPointPredVect(XX, XXstr, ns, np, dl, ell)
+            predVect = GP_volAvgToPointPredVect(XX, XXstr, ns, np, dl, GP_ell)
 
             ! make 1-norm of each individual prediction vector equal to 1
             do i=1,np
@@ -379,5 +396,122 @@ contains
         predVect = linAlgQuadPrecision_solveSPD(Kcov, Kstr)
 
     end function GP_volAvgToPointPredVect
+
+    pure function GP_sqExpPredVect(avgData, cenData, avgTarget, cenTarget, dl, ell) result(w)
+        ! function:     GP_sqExpPredVect
+        ! purpose:      The prediction vector of a GP with the separable squared
+        !               exponential kernel, for a target from data where, in each
+        !               direction, every datum and the target is either a pointwise
+        !               value or an average over one grid spacing (e.g. a Riemann flux
+        !               is a point value across its face and an average along it).
+        !
+        !               The direct solve K^{-1}k* gets hopelessly ill-conditioned as
+        !               ell/dl grows, which a convergence study with ell held fixed
+        !               runs into. Instead the kernel is expanded as
+        !                 exp(-(x-y)^2/(2 ell^2)) = sum_n phi_n(x) phi_n(y),
+        !                 phi_n(x) = exp(-x^2/(2 ell^2)) (x/ell)^n / sqrt(n!),
+        !               so K = Phi Phi^T and k* = Phi phi*, where Phi holds the data
+        !               applied to the basis functions (products of the two directions in
+        !               2D). The prediction vector w = K^{-1}k* then minimizes
+        !               ||Phi^T w - phi*||. With x = dl*xi, phi_n = (dl/ell)^n phit_n(xi)
+        !               with phit_n of order 1, so this is a least squares problem whose
+        !               rows are weighted by powers of dl/ell. Householder QR with the
+        !               rows sorted by size solves it accurately at any ell/dl, and
+        !               without forming K. The sum is truncated once (4 dl/ell)^n/sqrt(n!)
+        !               falls below 1e-40, which covers data within 3.5 grid spacings
+        !               of the origin.
+        !
+        ! Inputs:       - avgData (logical) avgData(d,a) is true if datum a is an
+        !                 average over [c-dl/2, c+dl/2] in direction d, false if it is a
+        !                 point value at c
+        !               - cenData (quadruple precision real) cenData(d,a) is that c, in
+        !                 units of dl(d)
+        !               - avgTarget, cenTarget the same for the target
+        !               - dl (quadruple precision real) the grid spacing in each direction
+        !               - ell (quadruple precision real) the length scale of the kernel
+        !
+        ! Outputs:      - w (quadruple precision real) the prediction vector, not
+        !                 normalized
+        ! ------------------------------------------------------------
+        implicit none
+        logical, intent(in) :: avgData(:,:), avgTarget(ndim)
+        real(qp), intent(in) :: cenData(:,:), cenTarget(ndim), dl(ndim), ell
+        real(qp) :: w(SIZE(avgData,2))
+        ! local variables
+        real(qp), allocatable :: fData(:,:,:), fTarget(:,:), Amat(:,:), bvec(:)
+        real(qp) :: eps(ndim), scale, sqrtFact
+        integer :: nmax, nData, nRows, id, d, n, m, deg, row
+
+        nData = SIZE(avgData,2)
+        eps = dl/ell
+        nmax = 12
+        sqrtFact = 1.0_qp
+        do n=1,200
+            sqrtFact = sqrtFact*SQRT(REAL(n, qp))
+            if (n >= nmax .and. (4.0_qp*MAXVAL(eps))**n/sqrtFact < 1.0e-40_qp) exit
+        end do
+        nmax = MAX(nmax, n)
+
+        ! each datum and the target applied to the basis functions in each direction
+        allocate(fData(0:nmax, ndim, nData), fTarget(0:nmax, ndim))
+        do id=1,nData
+            do d=1,ndim
+                fData(:,d,id) = basis(avgData(d,id), cenData(d,id), eps(d))
+            end do
+        end do
+        do d=1,ndim
+            fTarget(:,d) = basis(avgTarget(d), cenTarget(d), eps(d))
+        end do
+
+        ! one row per pair (n, m) with n + m <= nmax, in order of total degree
+        nRows = (nmax+1)*(nmax+2)/2
+        allocate(Amat(nRows, nData), bvec(nRows))
+        row = 0
+        do deg=0,nmax
+            do n=deg,0,-1
+                m = deg - n
+                row = row + 1
+                scale = eps(xdir)**n*eps(ydir)**m
+                Amat(row,:) = scale*fData(n,xdir,:)*fData(m,ydir,:)
+                bvec(row) = scale*fTarget(n,xdir)*fTarget(m,ydir)
+            end do
+        end do
+
+        w = linAlgQuadPrecision_leastSquares(Amat, bvec)
+
+    contains
+
+        pure function basis(avg, c, e) result(f)
+            ! phit_n = exp(-e^2 xi^2/2) xi^n/sqrt(n!), n = 0,...,nmax, at the point xi = c
+            ! or averaged over [c-1/2, c+1/2] (by the Taylor series of the Gaussian)
+            logical, intent(in) :: avg
+            real(qp), intent(in) :: c, e
+            real(qp) :: f(0:nmax)
+            ! local variables
+            real(qp) :: term, total, sf
+            integer :: nn, k, p
+
+            sf = 1.0_qp
+            do nn=0,nmax
+                if (nn > 0) sf = sf*SQRT(REAL(nn, qp))
+                if (.not. avg) then
+                    f(nn) = EXP(-e**2*c**2/2.0_qp)*c**nn/sf
+                else
+                    total = 0.0_qp
+                    term = 1.0_qp
+                    do k=0,400
+                        p = nn + 2*k
+                        if (k > 0) term = term*(-e**2/2.0_qp)/k
+                        total = total + term*((c+0.5_qp)**(p+1) - (c-0.5_qp)**(p+1))/(p+1)
+                        if (k > 2 .and. ABS(term)*(ABS(c)+0.5_qp)**(p+1) &
+                            < 1.0e-40_qp*(ABS(total) + (ABS(c)+0.5_qp)**(nn+1))) exit
+                    end do
+                    f(nn) = total/sf
+                end if
+            end do
+
+        end function basis
+
+    end function GP_sqExpPredVect
 
 end module GP

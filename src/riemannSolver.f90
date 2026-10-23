@@ -2,13 +2,15 @@ module riemannSolver
     ! contains Riemann solver subroutines for MHD
     ! Includes:
     ! - HLLC for MHD
+    ! - HLL for MHD
+    ! - Roe-type for MHD
 
 
     use definitions, only: nPrimVars, nConsVars, xdir, ydir, &
         dens_var, momx_var, momy_var, momz_var, ener_var, &
         velx_var, vely_var, velz_var, pres_var, magx_var, magy_var, magz_var
-    use simulation, only: sim_riemannSolverID, sim_hllcMHD
-    use eigen, only: eigen_valsFromPrim
+    use simulation, only: sim_riemannSolverID, sim_hllcMHD, sim_hllMHD, sim_roeMHD
+    use eigen, only: eigen_valsFromPrim, eigen_vecsFromPrim
     use convert, only: convert_cons2flux, convert_cons2prim
     use GP, only: GP_nQuadrature, GP_quadratureWeights, GP_nQuadratureMax
 
@@ -17,6 +19,10 @@ module riemannSolver
     private
 
     public :: riemannSolver_getFaceFlux
+
+    ! width of the Harten entropy fix in the Roe solver, as a fraction of the
+    ! fastest wave speed at the face
+    real, parameter :: roe_entropyFix = 0.1
 
 contains
 
@@ -59,6 +65,10 @@ contains
         select case (sim_riemannSolverID)
         case (sim_hllcMHD)
             flux = riemannSolver_fromConsHllcMHD(uL, uR, dir)
+        case (sim_hllMHD)
+            flux = riemannSolver_fromConsHllMHD(uL, uR, dir)
+        case (sim_roeMHD)
+            flux = riemannSolver_fromConsRoeMHD(uL, uR, dir)
         case default
             error stop "riemannSolver_getSingleFlux: unrecognized sim_riemannSolverID"
         end select
@@ -219,5 +229,105 @@ contains
         end if
 
     end function riemannSolver_fromConsHllcMHD
+
+    pure function riemannSolver_fromConsHllMHD(uL, uR, dir) result(flux)
+        ! function:     riemannSolver_fromConsHllMHD
+        ! purpose:      Given left and right Riemann states uL and uR (in terms of
+        !               the conservative variables), computes the HLL numerical
+        !               flux function (Harten, Lax, and van Leer 1983) for MHD,
+        !               with the same signal speed estimates as the HLLC solver.
+        !               HLL only resolves the two fastest waves, so it is much more
+        !               diffusive than HLLC at contact, Alfven, and slow waves, but
+        !               it doesn't suffer from the odd-even decoupling and carbuncle
+        !               instabilities at shocks aligned with the grid.
+        !
+        ! Inputs:       - uL (real) the left Riemann state vector of conservative variables
+        !               - uR (real) the right Riemann state vector of conservative variables
+        !               - dir (integer) the direction (x or y) for which we are finding the flux
+        !
+        ! Outputs:      - flux (real) the numerical flux function
+        ! ------------------------------------------------------------
+        implicit none
+        ! subroutine arguments
+        real, intent(in) :: uL(nConsVars), uR(nConsVars)
+        integer, intent(in) :: dir
+        real :: flux(nConsVars)
+        ! local variables
+        real :: eigL(7), eigR(7), eigA(7)
+        real :: sL, sR
+        real, dimension(nPrimVars) :: vL, vR
+
+        vL = convert_cons2prim(uL)
+        vR = convert_cons2prim(uR)
+
+        ! find fastest signal velocities. Equation 4.5a-b in Einfeldt et at. 1991
+        eigL = eigen_valsFromPrim(vL, dir)
+        eigR = eigen_valsFromPrim(vR, dir)
+        eigA = eigen_valsFromPrim((vL+vR)/2, dir)
+        sL = min(eigL(1), eigA(1))
+        sR = max(eigA(7), eigR(7))
+
+        if (0.0 <= sL) then
+            flux = convert_cons2flux(uL, dir)
+        else if (sR <= 0.0) then
+            flux = convert_cons2flux(uR, dir)
+        else
+            flux = (sR*convert_cons2flux(uL, dir) - sL*convert_cons2flux(uR, dir) + sL*sR*(uR - uL))/(sR - sL)
+        end if
+
+    end function riemannSolver_fromConsHllMHD
+
+    pure function riemannSolver_fromConsRoeMHD(uL, uR, dir) result(flux)
+        ! function:     riemannSolver_fromConsRoeMHD
+        ! purpose:      Given left and right Riemann states uL and uR (in terms of
+        !               the conservative variables), computes a Roe-type
+        !               numerical flux function for MHD,
+        !                 F = (F(uL) + F(uR))/2 - sum_k |lambda_k| alpha_k r_k/2,
+        !               where lambda_k, r_k, and alpha_k = l_k.(uR - uL) are the
+        !               eigenvalues, right eigenvectors, and wave strengths of the
+        !               7 MHD waves (see eigen_vecsFromPrim). The eigensystem is
+        !               evaluated at the arithmetic average of the left and right
+        !               primitive states, as in Brio and Wu 1988, rather than at
+        !               the exact Roe average of Cargo and Gallice 1997.
+        !               A Harten entropy fix is applied to the fast and slow
+        !               magnetoacoustic waves (the nonlinear ones).
+        !
+        ! Inputs:       - uL (real) the left Riemann state vector of conservative variables
+        !               - uR (real) the right Riemann state vector of conservative variables
+        !               - dir (integer) the direction (x or y) for which we are finding the flux
+        !
+        ! Outputs:      - flux (real) the numerical flux function
+        ! ------------------------------------------------------------
+        implicit none
+        ! subroutine arguments
+        real, intent(in) :: uL(nConsVars), uR(nConsVars)
+        integer, intent(in) :: dir
+        real :: flux(nConsVars)
+        ! local variables
+        real, dimension(nPrimVars) :: vL, vR
+        real :: leig(nConsVars, nConsVars), reig(nConsVars, nConsVars)
+        real :: lam(7), absLam, delta
+        integer :: k
+
+        vL = convert_cons2prim(uL)
+        vR = convert_cons2prim(uR)
+
+        ! eigensystem at the averaged state
+        lam = eigen_valsFromPrim((vL+vR)/2, dir)
+        call eigen_vecsFromPrim((vL+vR)/2, dir, 'cons', leig, reig)
+
+        ! width of the entropy fix
+        delta = roe_entropyFix*max(abs(lam(1)), abs(lam(7)))
+
+        flux = 0.5*(convert_cons2flux(uL, dir) + convert_cons2flux(uR, dir))
+        do k=1,7
+            absLam = abs(lam(k))
+            if ((k==1 .or. k==3 .or. k==5 .or. k==7) .and. (absLam < delta)) then
+                absLam = (lam(k)**2 + delta**2)/(2*delta)
+            end if
+            flux = flux - 0.5*absLam*DOT_PRODUCT(leig(:,k), uR - uL)*reig(:,k)
+        end do
+
+    end function riemannSolver_fromConsRoeMHD
 
 end module riemannSolver
