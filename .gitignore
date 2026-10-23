@@ -31,3 +31,5 @@ _simulations
 
 # python things
 *.pyc
+
+.claude
