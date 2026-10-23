@@ -2,7 +2,7 @@ module GP
 
     use definitions, only: ndim, qp, qp_pi, max_string_length, xdir, ydir, north, south, east, west, nfaces
     use readParamFile, only: readParamFile_int, readParamFile_quadPrecisionReal
-    use linAlgQuadPrecision, only: linAlgQuadPrecision_solveSPD, linAlgQuadPrecision_leastSquares
+    use linAlgQuadPrecision, only: linAlgQuadPrecision_leastSquares
 
     implicit none
 
@@ -50,7 +50,9 @@ contains
         implicit none
         character(len=max_string_length), intent(in) :: paramfile
         ! local variables
-        real(qp), allocatable :: XX(:,:), XXstr(:,:), predVect(:,:), quadraturePoints(:)
+        ! cen: centers of the stencil cells in units of dx and dy
+        real(qp), allocatable :: cen(:,:), XXstr(:,:), predVect(:,:), quadraturePoints(:), targetCen(:,:)
+        logical, allocatable :: averaged(:,:), targetAvg(:,:)
         real(qp), dimension(ndim) :: domainBeg, domainEnd, nGrid, dl
         integer :: i, j, rr, counter
         integer :: nq, np, ns
@@ -124,12 +126,12 @@ contains
             nq = GP_nQuadrature(rr)
             ns = GP_nStenc(rr)
             np = GP_nPred(rr)
-            ! fill in GP training inputs
-            allocate(XX(ndim, ns))
+            ! fill in GP training inputs: cell averages over the stencil
+            allocate(cen(ndim, ns), averaged(ndim, ns))
             allocate(XXstr(ndim, np))
             allocate(quadraturePoints(nq))
-            XX(xdir, :) = GP_stencIdxs(xdir, 1:ns,rr)*dl(xdir)
-            XX(ydir, :) = GP_stencIdxs(ydir, 1:ns,rr)*dl(ydir)
+            cen = REAL(GP_stencIdxs(:, 1:ns, rr), qp)
+            averaged = .true.
 
             ! set quadrature coordinates and quadrature weights
             ! NOTE: quadarature weights don't have to be quadruple precision
@@ -181,8 +183,16 @@ contains
             XXstr(xdir, (west-1)*nq+1:west*nq) = -dl(xdir)/2.0_qp
             XXstr(ydir, (west-1)*nq+1:west*nq) = quadraturePoints*dl(ydir)
 
-            allocate(predVect(ns, np))
-            predVect = GP_volAvgToPointPredVect(XX, XXstr, ns, np, dl, GP_ell)
+            ! prediction vectors of the pointwise values at the quadrature points.
+            ! GP_sqExpPredVect stays accurate at any ell/dx, unlike the direct solve
+            ! of K w = k*, which for GP_maxRadius = 3 already loses 6 digits at
+            ! ell/dx = 96 in quadruple precision
+            allocate(predVect(ns, np), targetCen(ndim, np), targetAvg(ndim, np))
+            do i=1,np
+                targetCen(:,i) = XXstr(:,i)/dl
+            end do
+            targetAvg = .false.
+            predVect = GP_sqExpPredVect(averaged, cen, targetAvg, targetCen, dl, GP_ell)
 
             ! make 1-norm of each individual prediction vector equal to 1
             do i=1,np
@@ -205,7 +215,7 @@ contains
             GP_quadraturePoints(1:nq, rr) = REAL(quadraturePoints)
 
             deallocate(quadraturePoints)
-            deallocate(XX)
+            deallocate(cen, averaged, targetCen, targetAvg)
             deallocate(XXstr)
             deallocate(predVect)
         end do
@@ -230,180 +240,14 @@ contains
         write(*,*) "=============================================================="
     end subroutine GP_finalize
 
-    pure function GP_volAvgToVolAvgSqExpKernel(p1, p2, dl, ell) result(kernel)
-        ! function:     GP_volAvgToVolAvgSqExpKernel
-        ! purpose:      Returns the covariance between volume averaged data located at p1=(x1,y1) and 
-        !               volume averaged data located at p2=(x2,y2) where 
-        !               we assume that pointwise data follows a Gaussian Process with a covariance function
-        !               defined by the squared exponential (SE) kernel k(a,b). In other words, this
-        !               function returns the integral of k(a,b) over both coordinates (a and b) where
-        !               the integration in the first coordinate (the a-coordinate) of k is taken over the volume
-        !               [x1-dx, x1+dx]x[y1-dy,y1+dy] and the integration in the second coordinate (the b-coordinate)
-        !               of k is taken over the volume [x2-dx, x2+dx]x[y2-dy,y2+dy].
-        !               
-        !               See Reyes et al. 2018 "A New Class of High-Order Methods for Fluid Dynamics
-        !               Simulations Using Gaussian Process Modeling: One-Dimensional Case" equation
-        !               equation 22 or Bourgeois and Lee 2022 "GP-MOOD: A positivity-preserving high-order
-        !               finite volume method for hyperbolic conservation laws" equations 9 and 12.
-        ! 
-        ! Inputs:       - p1(ndim) (quadruple precision real) spatial coordinate of the first data point, i.e.,
-        !                 p1=(x1,y1)
-        !               - p2(ndim) (quadruple precision real) spatial coordinate of the second data point, i.e.,
-        !                 p2=(x2,y2)
-        !               - dl(ndim) (quadruple precision real) grid spacing in x and y directions, i.e.,
-        !                 dl(1) = dx and dl(2) = dy
-        !               - ell (quadruple precision real) 
-        !               
-        ! Outputs:      - kernel (quadruple precision real) the value of the integrated SE kernel
-        !                 evaluated at (p1, p2).
-        ! ------------------------------------------------------------
-
-        implicit none
-        
-        real(qp), intent(in), dimension(ndim) :: p1, p2, dl
-        real(qp), intent(in) :: ell
-
-        ! local variables
-        real(qp) :: sep
-        real(qp) :: kernel
-        real(qp) :: sqrt2_ell, two_ell_sq, sqrt_pi_ell_sq
-        real(qp) :: r1, r2, r3, r4, r5, r6
-        integer :: i
-        real(qp), parameter :: sqrt_two = SQRT(2._qp)
-
-        sqrt2_ell = sqrt_two*ell
-        two_ell_sq = 2._qp*ell**2
-        sqrt_pi_ell_sq = SQRT(qp_pi)*ell**2
-
-        kernel = 1._qp
-        do i=1,ndim
-            sep = p1(i)-p2(i) ! numerator of equation 13 in Bourgeois and Lee
-            r1 = (sep+dl(i))/sqrt2_ell
-            r2 = (sep-dl(i))/sqrt2_ell
-            r3 = - (sep+dl(i))**2 / two_ell_sq
-            r4 = - (sep-dl(i))**2 / two_ell_sq
-            r5 = sep/sqrt2_ell
-            r6 = - sep**2 / two_ell_sq
-
-            kernel = kernel*&
-                sqrt_pi_ell_sq/dl(i)**2 * &
-                (&
-                r1*ERF(r1) + r2*ERF(r2) &
-                + (EXP(r3) + EXP(r4))/SQRT(qp_pi) &
-                - 2._qp*(r5*ERF(r5) + EXP(r6)/SQRT(qp_pi)) &
-                )
-        end do
-
-    end function GP_volAvgToVolAvgSqExpKernel
-
-    pure function GP_volAvgToPointSqExpKernel(p1, p2, dl, ell) result(kernel)
-        ! function:     GP_volAvgToPointSqExpKernel
-        ! purpose:      Returns the covariance between volume averaged data located at p1=(x1,y1) and 
-        !               pointwise data located at p2=(x2,y2) where 
-        !               we assume that pointwise data follows a Gaussian Process with a covariance function
-        !               defined by the squared exponential (SE) kernel k(a,b). In other words, this
-        !               function returns the integral of k(a,p2) with respect to a
-        !               over the volume [x1-dx, x1+dx]x[y1-dy,y1+dy].
-        !               
-        !               See Reyes et al. 2018 "A New Class of High-Order Methods for Fluid Dynamics
-        !               Simulations Using Gaussian Process Modeling: One-Dimensional Case" equation
-        !               equation 23 or Bourgeois and Lee 2022 "GP-MOOD: A positivity-preserving high-order
-        !               finite volume method for hyperbolic conservation laws" equations 10 and 11.
-        ! 
-        ! Inputs:       - p1(ndim) (quadruple precision real) spatial coordinate of the first data point, i.e.,
-        !                 p1=(x1,y1)
-        !               - p2(ndim) (quadruple precision real) spatial coordinate of the second data point, i.e.,
-        !                 p2=(x2,y2)
-        !               - dl(ndim) (quadruple precision real) grid spacing in x and y directions, i.e.,
-        !                 dl(1) = dx and dl(2) = dy
-        !               - ell (quadruple precision real) 
-        !               
-        ! Outputs:      - kernel (quadruple precision real) the value of the integrated SE kernel
-        !                 evaluated at (p1, p2).
-        ! -----------------------------------------------------------
-
-        implicit none
-        
-        real(qp), intent(in), dimension(ndim) :: p1, p2, dl
-        real(qp), intent(in) :: ell
-
-        ! local variables
-        real(qp) :: sep
-        real(qp) :: kernel
-        real(qp) :: sqrt2_ell, half_delta
-       real(qp) :: r1, r2
-        integer :: i
-        real(qp), parameter :: sqrt_two     = SQRT(2._qp)
-        real(qp), parameter :: sqrt_half_pi = SQRT(qp_pi/2._qp)
-
-
-        sqrt2_ell = sqrt_two*ell
-
-        kernel = 1._qp
-        do i=1,ndim
-            half_delta = dl(i)/2._qp
-            sep = p1(i)-p2(i) ! numerator of equation 13 in Bourgeois and Lee
-            r1 = (sep+half_delta)/sqrt2_ell
-            r2 = (sep-half_delta)/sqrt2_ell
-            kernel = kernel*&
-                sqrt_half_pi * (ell/dl(i)) * (ERF(r1) - ERF(r2))
-        end do
-
-    end function GP_volAvgToPointSqExpKernel
-
-    pure function GP_volAvgToPointPredVect(XX, XXstr, nStenc, nPred, dl, ell) result(predVect)
-        ! function:     GP_volAvgToPointPredVect
-        ! purpose:      Construct the Gaussian process prediction vector(s) for predicting 
-        !               pointwise data given volume averaged data.
-        !               
-        ! Inputs:       - XX(ndim, nStenc) (quadruple precision real) the cell
-        !                 center coordinates of all of the cells in the GP stencil
-        !               - XXstr(ndim, nPred) (quadruple precision real) the coordinates of the points
-        !                 at which we want to predict pointwise data
-        !               - nStenc (integer) the number of cells in the GP stencil
-        !               - nPred (integer) the number of points at which we want to predict pointwise data
-        !               - dl(ndim) (quadruple precision real) the grid spacing. dl(1) = dx, dl(2) = dy
-        !               - ell is the hyperparameter of the squared exponential kernel
-        !               
-        ! Outputs:      - predVect(nStenc, nPred) the GP prediction vector(s).
-        !                 The ith column of predVect is the prediction vector for
-        !                 the ith point at which we want to predict pointwise data.
-        ! ------------------------------------------------------------
-
-        implicit none
-        integer, intent(in) :: nStenc, nPred
-        real(qp), intent(in), dimension(ndim, nStenc) :: XX
-        real(qp), intent(in), dimension(ndim, nPred) :: XXstr
-        real(qp), intent(in) :: dl(ndim), ell
-        real(qp) :: predVect(nStenc, nPred)
-
-        ! local variables
-        integer :: i, j
-        real(qp) :: Kcov(nStenc, nStenc), Kstr(nStenc, nPred)
-
-        do i=1,nStenc
-            do j=1,nStenc
-                Kcov(i,j) = GP_volAvgToVolAvgSqExpKernel(XX(:,i), XX(:,j), dl, ell)
-            end do
-        end do
-
-        do i=1,nStenc
-            do j=1,nPred
-                Kstr(i,j) = GP_volAvgToPointSqExpKernel(XX(:,i), XXstr(:,j), dl, ell)
-            end do
-        end do
-
-        predVect = linAlgQuadPrecision_solveSPD(Kcov, Kstr)
-
-    end function GP_volAvgToPointPredVect
-
     pure function GP_sqExpPredVect(avgData, cenData, avgTarget, cenTarget, dl, ell) result(w)
         ! function:     GP_sqExpPredVect
-        ! purpose:      The prediction vector of a GP with the separable squared
-        !               exponential kernel, for a target from data where, in each
-        !               direction, every datum and the target is either a pointwise
-        !               value or an average over one grid spacing (e.g. a Riemann flux
-        !               is a point value across its face and an average along it).
+        ! purpose:      The prediction vectors of a GP with the separable squared
+        !               exponential kernel, for a set of targets from the same data,
+        !               where in each direction every datum and target is either a
+        !               pointwise value or an average over one grid spacing (e.g. a
+        !               Riemann flux is a point value across its face and an average
+        !               along it, and a cell average is an average in both directions).
         !
         !               The direct solve K^{-1}k* gets hopelessly ill-conditioned as
         !               ell/dl grows, which a convergence study with ell held fixed
@@ -418,31 +262,32 @@ contains
         !               rows are weighted by powers of dl/ell. Householder QR with the
         !               rows sorted by size solves it accurately at any ell/dl, and
         !               without forming K. The sum is truncated once (4 dl/ell)^n/sqrt(n!)
-        !               falls below 1e-40, which covers data within 3.5 grid spacings
-        !               of the origin.
+        !               falls below 1e-40, which covers data and targets within 3.5 grid
+        !               spacings of the origin. All targets share one QR factorization.
         !
         ! Inputs:       - avgData (logical) avgData(d,a) is true if datum a is an
         !                 average over [c-dl/2, c+dl/2] in direction d, false if it is a
         !                 point value at c
         !               - cenData (quadruple precision real) cenData(d,a) is that c, in
         !                 units of dl(d)
-        !               - avgTarget, cenTarget the same for the target
+        !               - avgTarget, cenTarget the same for each target, (d,t)
         !               - dl (quadruple precision real) the grid spacing in each direction
         !               - ell (quadruple precision real) the length scale of the kernel
         !
-        ! Outputs:      - w (quadruple precision real) the prediction vector, not
-        !                 normalized
+        ! Outputs:      - w (quadruple precision real) w(:,t) is the prediction vector
+        !                 of target t, not normalized
         ! ------------------------------------------------------------
         implicit none
-        logical, intent(in) :: avgData(:,:), avgTarget(ndim)
-        real(qp), intent(in) :: cenData(:,:), cenTarget(ndim), dl(ndim), ell
-        real(qp) :: w(SIZE(avgData,2))
+        logical, intent(in) :: avgData(:,:), avgTarget(:,:)
+        real(qp), intent(in) :: cenData(:,:), cenTarget(:,:), dl(ndim), ell
+        real(qp) :: w(SIZE(avgData,2), SIZE(avgTarget,2))
         ! local variables
-        real(qp), allocatable :: fData(:,:,:), fTarget(:,:), Amat(:,:), bvec(:)
+        real(qp), allocatable :: fData(:,:,:), fTarget(:,:,:), Amat(:,:), bmat(:,:)
         real(qp) :: eps(ndim), scale, sqrtFact
-        integer :: nmax, nData, nRows, id, d, n, m, deg, row
+        integer :: nmax, nData, nTarget, nRows, id, d, n, m, deg, row
 
         nData = SIZE(avgData,2)
+        nTarget = SIZE(avgTarget,2)
         eps = dl/ell
         nmax = 12
         sqrtFact = 1.0_qp
@@ -452,20 +297,22 @@ contains
         end do
         nmax = MAX(nmax, n)
 
-        ! each datum and the target applied to the basis functions in each direction
-        allocate(fData(0:nmax, ndim, nData), fTarget(0:nmax, ndim))
+        ! each datum and target applied to the basis functions in each direction
+        allocate(fData(0:nmax, ndim, nData), fTarget(0:nmax, ndim, nTarget))
         do id=1,nData
             do d=1,ndim
                 fData(:,d,id) = basis(avgData(d,id), cenData(d,id), eps(d))
             end do
         end do
-        do d=1,ndim
-            fTarget(:,d) = basis(avgTarget(d), cenTarget(d), eps(d))
+        do id=1,nTarget
+            do d=1,ndim
+                fTarget(:,d,id) = basis(avgTarget(d,id), cenTarget(d,id), eps(d))
+            end do
         end do
 
         ! one row per pair (n, m) with n + m <= nmax, in order of total degree
         nRows = (nmax+1)*(nmax+2)/2
-        allocate(Amat(nRows, nData), bvec(nRows))
+        allocate(Amat(nRows, nData), bmat(nRows, nTarget))
         row = 0
         do deg=0,nmax
             do n=deg,0,-1
@@ -473,11 +320,11 @@ contains
                 row = row + 1
                 scale = eps(xdir)**n*eps(ydir)**m
                 Amat(row,:) = scale*fData(n,xdir,:)*fData(m,ydir,:)
-                bvec(row) = scale*fTarget(n,xdir)*fTarget(m,ydir)
+                bmat(row,:) = scale*fTarget(n,xdir,:)*fTarget(m,ydir,:)
             end do
         end do
 
-        w = linAlgQuadPrecision_leastSquares(Amat, bvec)
+        w = linAlgQuadPrecision_leastSquares(Amat, bmat)
 
     contains
 
@@ -488,22 +335,31 @@ contains
             real(qp), intent(in) :: c, e
             real(qp) :: f(0:nmax)
             ! local variables
-            real(qp) :: term, total, sf
+            real(qp) :: term, total, sf, hi, lo, powHi, powLo
             integer :: nn, k, p
 
+            hi = c + 0.5_qp
+            lo = c - 0.5_qp
             sf = 1.0_qp
             do nn=0,nmax
                 if (nn > 0) sf = sf*SQRT(REAL(nn, qp))
                 if (.not. avg) then
                     f(nn) = EXP(-e**2*c**2/2.0_qp)*c**nn/sf
                 else
+                    ! sum_k (-e^2/2)^k/k! times the average of xi^(nn+2k) over the cell
                     total = 0.0_qp
                     term = 1.0_qp
+                    powHi = hi**(nn+1)
+                    powLo = lo**(nn+1)
                     do k=0,400
                         p = nn + 2*k
-                        if (k > 0) term = term*(-e**2/2.0_qp)/k
-                        total = total + term*((c+0.5_qp)**(p+1) - (c-0.5_qp)**(p+1))/(p+1)
-                        if (k > 2 .and. ABS(term)*(ABS(c)+0.5_qp)**(p+1) &
+                        if (k > 0) then
+                            term = term*(-e**2/2.0_qp)/k
+                            powHi = powHi*hi**2
+                            powLo = powLo*lo**2
+                        end if
+                        total = total + term*(powHi - powLo)/(p+1)
+                        if (k > 2 .and. ABS(term)*MAX(ABS(powHi), ABS(powLo)) &
                             < 1.0e-40_qp*(ABS(total) + (ABS(c)+0.5_qp)**(nn+1))) exit
                     end do
                     f(nn) = total/sf

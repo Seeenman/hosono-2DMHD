@@ -174,7 +174,7 @@ contains
         real, intent(out) :: wx(nFaces), wy(nFaces)
         ! local variables
         ! center (in units of dx and dy) and whether the datum is averaged, in each direction
-        real(qp) :: center(ndim, 2*nFaces), w(2*nFaces)
+        real(qp) :: center(ndim, 2*nFaces), w(2*nFaces, 1)
         logical :: averaged(ndim, 2*nFaces)
         integer :: a
 
@@ -186,10 +186,11 @@ contains
             averaged(:, nFaces+a) = [.true., .false.]
         end do
 
-        w = GP_sqExpPredVect(averaged, center, [.false., .false.], [0.0_qp, 0.0_qp], dl, GP_ell)
+        w = GP_sqExpPredVect(averaged, center, RESHAPE([.false., .false.], [ndim, 1]), &
+                             RESHAPE([0.0_qp, 0.0_qp], [ndim, 1]), dl, GP_ell)
         w = w/SUM(w)
-        wx = REAL(w(1:nFaces))
-        wy = REAL(w(nFaces+1:2*nFaces))
+        wx = REAL(w(1:nFaces, 1))
+        wy = REAL(w(nFaces+1:2*nFaces, 1))
 
     end subroutine cornerWeights
 
@@ -210,7 +211,7 @@ contains
         integer, intent(in) :: n
         real(qp) :: w(n)
         ! local variables
-        real(qp) :: center(ndim, n)
+        real(qp) :: center(ndim, n), wm(n, 1)
         logical :: averaged(ndim, n)
         integer :: q
 
@@ -219,8 +220,9 @@ contains
             center(:, q) = [q - n/2 - 0.5_qp, 0.0_qp]
         end do
         averaged = .false.
-        w = GP_sqExpPredVect(averaged, center, [.true., .false.], [0.0_qp, 0.0_qp], [delta, delta], GP_ell)
-        w = w/SUM(w)
+        wm = GP_sqExpPredVect(averaged, center, RESHAPE([.true., .false.], [ndim, 1]), &
+                              RESHAPE([0.0_qp, 0.0_qp], [ndim, 1]), [delta, delta], GP_ell)
+        w = wm(:,1)/SUM(wm(:,1))
 
     end function faceAvgWeights
 
