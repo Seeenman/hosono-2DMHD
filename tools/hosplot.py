@@ -103,7 +103,10 @@ parser.add_argument('--contours', action='store_true',
                     help='create a contour plot')
 parser.add_argument('--contourbg', action='store_true',
                     help='Black contour lines over the colormap coloring. '
-                    'Implies --contours.')
+                    'Implies --contours. Orszag-Tang runs get these by default.')
+parser.add_argument('--nocontourbg', action='store_true',
+                    help="Don't draw the black contour lines that 2D plots of "
+                    'Orszag-Tang runs get by default.')
 parser.add_argument('--nlevels', type=int, default=30,
                     help='Number of contour lines to draw with --contours '
                     'or --contourbg. Defaults to 30.')
@@ -118,6 +121,26 @@ if argcomplete is not None:
                 action.help = action.help.split('. ')[0].rstrip('.')
     argcomplete.autocomplete(parser)
 
+
+
+def is_orszag_tang(base_name):
+    '''Whether the data files with this base name are from an Orszag-Tang run.
+
+    Looks for IC_type in the parameter file of the run, which hosrunner puts
+    in the run directory one level above the data directory, and falls back
+    on the name of the data files.
+    '''
+    run_dir = os.path.dirname(os.path.dirname(os.path.abspath(base_name)))
+    for par in glob.glob(os.path.join(run_dir, '*.par')):
+        with open(par) as f:
+            for line in f:
+                match = re.match(r"\s*IC_type\s*=\s*['\"]?([^'\"\s#]+)", line)
+                if match:
+                    return match.group(1).lower() == 'orszagtang2d'
+    name = os.path.basename(base_name).lower()
+    return 'orszag' in name or 'otvortex' in name
+
+
 # parse the command line arguments to the script
 args = parser.parse_args()
 
@@ -130,6 +153,12 @@ run_name = base_name.split('/')[-1]
 
 if args.nlevels < 1:
     parser.error('--nlevels must be at least 1')
+
+# 2D plots of the Orszag-Tang vortex get black contour lines over the
+# coloring by default, like the plots of it in the literature
+if (args.dim == 2 and not args.contours and not args.nocontourbg
+        and is_orszag_tang(base_name)):
+    args.contourbg = True
 
 # contour lines over the coloring is still a contour plot
 if args.contourbg:
