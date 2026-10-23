@@ -16,6 +16,7 @@ module output
     use gridState, only: gridState_t
     use simulation, only: sim_dataFileBaseName, sim_outputFreqStep, sim_outputFreqTime, &
                           sim_outputHdf5, sim_outputAscii, sim_gamma
+    use GPCT, only: GPCT_divB
 
     implicit none
 
@@ -136,7 +137,6 @@ contains
         real, allocatable, dimension(:,:) :: magp, divb, magx, magy, magz
         integer, allocatable, dimension(:,:) :: scheme, ordr
         integer :: error, space_rank
-        integer :: i_dim, ii, jj, offsets(ndim)
         integer(HSIZE_T) :: data_dims_1d(1), data_dims_2d(2)
         integer(HID_T) :: file_id, dspace_id, &
                           dset_id_outputCounter, dset_id_t, dset_id_dt, dset_id_nStep, &
@@ -258,20 +258,9 @@ contains
         ! derived MHD quantities
         magp = (magx**2 + magy**2 + magz**2)/2 ! magnetic pressure
         ener = ener + magp ! total energy (MHD)
-        divb = 0.0 ! divergence of B
-        do i_dim=1,ndim
-            offsets = 0
-            offsets(i_dim) = 1
-            ii = offsets(xdir)
-            jj = offsets(ydir)
-            divb = divb + 1/(2*blk%dl(i_dim))*&
-                    (state%V(magx_var+i_dim-1,&
-                           blk%strtIdx(xdir)+ii:blk%stopIdx(xdir)+ii,&
-                           blk%strtIdx(ydir)+jj:blk%stopIdx(ydir)+jj)&
-                   - state%V(magx_var+i_dim-1,&
-                           blk%strtIdx(xdir)-ii:blk%stopIdx(xdir)-ii,&
-                           blk%strtIdx(ydir)-jj:blk%stopIdx(ydir)-jj))
-        end do
+        ! divergence of B that GPCT preserves to round off, at the lower left
+        ! corner (i-1/2,j-1/2) of each cell (see GPCT_divB)
+        call GPCT_divB(blk, state%V, divb)
 
         !*****! write data to datasets
         call h5dwrite_f(dset_id_dens, H5T_NATIVE_DOUBLE, dens, data_dims_2d, error)

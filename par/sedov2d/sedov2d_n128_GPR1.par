@@ -39,7 +39,7 @@ grid_yEnd =  0.5
 ## GP (Guassian process) parameters
 ## =============================
 GP_maxRadius = 1
-GP_ellOverDelta = 6.0 # ell/min(dx,dy)
+GP_ell = 0.046875 # length scale of the GP kernel in the units of the domain, held fixed under refinement (6 cells of this grid)
 
 
 ## =============================

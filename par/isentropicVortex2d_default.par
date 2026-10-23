@@ -1,0 +1,60 @@
+## =============================
+## name the simulation and data files
+## =============================
+sim_dataFileBaseName = 'data/isentropicVortex2d'
+
+## =============================
+## simulation parameters
+## =============================
+sim_gamma = 1.4
+sim_smallPressure = 1.0e-12
+sim_smallEnergy = 1.0e-12
+sim_smallDensity = 1.0e-12
+sim_smallB = 1.0e-12
+sim_riemannSolver = 'hllc'
+sim_cfl = 0.5
+sim_tmax = 20.0 # one period of diagonal advection, the exact solution at tmax is the initial condition
+sim_nstepmax = 1000000
+sim_forceHydro = .true.
+sim_GPCTorder = 4 # order of the GPCT div(B) control (2, 4, 6, or 8)
+
+## =============================
+## input/output parameters
+## =============================
+sim_outputFreqTime = 0.5 # positive real number. Negative or zero if not used
+sim_outputFreqStep = 0 # positive integer. Negative or zero if not used
+sim_outputHdf5 = .true.
+sim_outputAscii = .false.
+
+## =============================
+## grid parameters
+## =============================
+grid_Nx = 100 # number of cells
+grid_Ny = 100 # number of cells
+grid_xBeg =  0.0
+grid_xEnd = 20.0
+grid_yBeg =  0.0
+grid_yEnd = 20.0
+
+## =============================
+## GP (Guassian process) parameters
+## =============================
+GP_maxRadius = 1 # time stepping is RK3, so larger radii won't converge faster than 3rd order at a fixed cfl
+GP_ell = 2.4 # length scale of the GP kernel in the units of the domain, held fixed under refinement
+
+## =============================
+## Initial Conditions (ICs) for
+## 2D isentropic vortex advection
+## test problem
+## =============================
+IC_type = 'isentropicVortex2d'
+IC_vortexCenter_x = 10.0 # x coordinate of the center of the vortex
+IC_vortexCenter_y = 10.0 # y coordinate of the center of the vortex
+IC_beta = 5.0 # vortex strength
+IC_velx = 1.0 # x velocity of the mean flow
+IC_vely = 1.0 # y velocity of the mean flow
+
+## =============================
+## Boundary Conditions (BCs)
+## =============================
+sim_BC = 'periodic'

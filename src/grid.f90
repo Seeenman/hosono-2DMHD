@@ -15,6 +15,7 @@ module grid
 
     use definitions, only: max_string_length, ndim, xdir, ydir
     use readParamFile, only: readParamFile_int, readParamFile_real
+    use GPCT, only: GPCT_nGuard, GPCT_updateRadius
     use gridBlock, only: gridBlock_t, gridBlock_alloc, gridBlock_dealloc
     use gridState, only: gridState_t, gridState_alloc, gridState_dealloc
 
@@ -68,7 +69,14 @@ contains
         ! The GP stencil reaches GP_maxRadius cells along each axis, so
         ! reconstructing at strtIdx-2 needs cells down to strtIdx-2-GP_maxRadius,
         ! i.e. GP_maxRadius+2 guard cells.
-        grid_block%NGC = GP_maxRadius+2
+        ! GPCT needs GPCT_nGuard guard cells for its corner values and face data
+        ! (see GPCT_correctFluxes), and flags the updates of cells up to
+        ! GPCT_updateRadius away from a cell whose order MOOD lowers (see
+        ! gridBlock_lowerOrder). With periodic boundaries those flags have to land
+        ! in guard cells to be passed on to the interior cells they are images
+        ! of, so there have to be at least that many guard cells too.
+        grid_block%NGC = MAX(GP_maxRadius+2, GPCT_nGuard, GPCT_updateRadius)
+        grid_block%updateRadius = GPCT_updateRadius
 
         ! set other variables based on what was read in from the paramter file
         do i_dim=1,ndim

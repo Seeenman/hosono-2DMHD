@@ -75,17 +75,16 @@ module gridBlock
         ! (i, j)
         logical, allocatable :: recompute(:,:)
 
-        ! whether a cell's corrected fluxes (corrected by FLICD) get
-        ! recomputed on the next iteration of the MOOD loop inside of Forward Euler.
-        ! Also means that the unsplit finite volume update in timeStep_forwardEuler
-        ! gets recomputed.
-        ! Set for a cell whose order was lowered by detect_ALL and any cell within
-        ! a radius of 2 under the taxi cab metric since if cell (i,j) get's its
-        ! order lowered then all four face fluxes of that cell change and those
-        ! fluxes are used by cells up to a distance of 2 away from cell (i,j)
-        ! when the fluxes get corrected for cell centered constrained transport
+        ! whether a cell's unsplit finite volume update gets recomputed (and
+        ! checked by detect_ALL) on the next iteration of the MOOD loop inside of
+        ! Forward Euler. Set for every cell within updateRadius of a cell whose
+        ! order was lowered in each direction, since the four face fluxes of the
+        ! lowered cell change, and through the GPCT corrections of the magnetic
+        ! field fluxes (see GPCT.f90) so do the updates of cells up to
+        ! updateRadius away
         ! (i, j)
-        logical, allocatable :: recomputeFLICD(:,:)
+        logical, allocatable :: recomputeUpdate(:,:)
+        integer :: updateRadius = 0
 
     end type gridBlock_t
 
@@ -133,10 +132,10 @@ contains
                           blk%minIdx(xdir):blk%maxIdx(xdir), &
                           blk%minIdx(ydir):blk%maxIdx(ydir)))
         ! raw flux holds the fluxes that the Riemann solver
-        ! returns without any div(B)=0 control. fluxRaw is used by FLICDdivB
+        ! returns without any div(B)=0 control. fluxRaw is used by GPCT
         ! to build the corrected components of the magnetic field
         ! by using the cell centered constrained transport scheme.
-        ! This is necessary because otherwise FLICDdivB_fluxCorrections
+        ! This is necessary because otherwise GPCT_correctFluxes
         ! would overwrite blk%flux multiple times during the MOOD loop
         ! and we wouldn't have a consistent starting point to recompute the
         ! corrected values of the magnetic field from on each iteration
@@ -154,7 +153,7 @@ contains
         allocate(blk%recompute( &
             blk%minIdx(xdir):blk%maxIdx(xdir), &
             blk%minIdx(ydir):blk%maxIdx(ydir)))
-        allocate(blk%recomputeFLICD( &
+        allocate(blk%recomputeUpdate( &
             blk%minIdx(xdir):blk%maxIdx(xdir), &
             blk%minIdx(ydir):blk%maxIdx(ydir)))
 
@@ -166,7 +165,7 @@ contains
         blk%fluxRaw = 0.0
         blk%scheme = 0
         blk%recompute = .false.
-        blk%recomputeFLICD = .false.
+        blk%recomputeUpdate = .false.
 
     end subroutine gridBlock_alloc
 
@@ -187,7 +186,7 @@ contains
         deallocate(blk%fluxRaw)
         deallocate(blk%scheme)
         deallocate(blk%recompute)
-        deallocate(blk%recomputeFLICD)
+        deallocate(blk%recomputeUpdate)
 
     end subroutine gridBlock_dealloc
 
@@ -198,10 +197,10 @@ contains
         !               the MOOD loop. The neighbors are flagged since the
         !               faces they share with (i,j) are reconstructed at
         !               the lower order of the two cells (EDP1 from GP-MOOD paper).
-        !               Additionally, all cells within radius 2 of (i,j) under
-        !               the taxi cab metric are also flagged since cell centered
-        !               constrained transport (for div(B)=0) requires an even larger
-        !               stencil
+        !               Additionally, the updates of all cells within
+        !               blk%updateRadius of (i,j) in each direction are flagged
+        !               since the GPCT corrections of the magnetic field fluxes
+        !               (for div(B)=0) reach that far
         !
         ! Inputs:       - blk (gridBlock_t) the block containing the cell
         !               - i, j (integer) the indices of the cell
@@ -223,12 +222,11 @@ contains
         blk%recompute(i,   j+1) = .true.
         blk%recompute(i,   j-1) = .true.
 
-        ! every cell within 2 of (i,j) in the taxicab metric, clipped to the
-        ! array since reconstruct lowers cells as far out as strtIdx-2, which
-        ! is only 1 cell from the edge of the array when GP_maxRadius=1
-        do jj = MAX(j-2, blk%minIdx(ydir)), MIN(j+2, blk%maxIdx(ydir))
-            do ii = MAX(i-2, blk%minIdx(xdir)), MIN(i+2, blk%maxIdx(xdir))
-                if (ABS(ii-i) + ABS(jj-j) <= 2) blk%recomputeFLICD(ii,jj) = .true.
+        ! every cell within updateRadius of (i,j) in each direction, clipped to the
+        ! array since reconstruct lowers cells as far out as strtIdx-2
+        do jj = MAX(j-blk%updateRadius, blk%minIdx(ydir)), MIN(j+blk%updateRadius, blk%maxIdx(ydir))
+            do ii = MAX(i-blk%updateRadius, blk%minIdx(xdir)), MIN(i+blk%updateRadius, blk%maxIdx(xdir))
+                blk%recomputeUpdate(ii,jj) = .true.
             end do
         end do
 

@@ -10,6 +10,7 @@ module linAlgQuadPrecision
     public :: linAlgQuadPrecision_backSub
     public :: linAlgQuadPrecision_solve
     public :: linAlgQuadPrecision_solveSPD
+    public :: linAlgQuadPrecision_leastSquares
 
     interface linAlgQuadPrecision_forwardSub
         module procedure linAlgQuadPrecision_forwardSub_matRHS
@@ -392,5 +393,76 @@ contains
         x = linAlgQuadPrecision_backSub(R, x) ! now solve Ux = x' for x
         
     end function linAlgQuadPrecision_solveSPD_vecRHS
+
+    pure function linAlgQuadPrecision_leastSquares(A, b) result(x)
+        ! Solves the least squares problem min ||Ax-b|| for x, where A is mxn with
+        ! m >= n and full column rank, with Householder QR. The rows are first sorted
+        ! by decreasing size, which keeps the solution accurate when the rows are
+        ! scaled very differently, i.e. for a weighted least squares problem whose
+        ! weights span many orders of magnitude (Powell and Reid 1969).
+        implicit none
+        real(qp), intent(in) :: A(:,:)
+        real(qp), intent(in) :: b(:)
+        real(qp) :: x(SIZE(A,2))
+        ! local variables
+        real(qp), allocatable :: R(:,:), c(:), v(:), rowSize(:)
+        integer, allocatable :: perm(:)
+        real(qp) :: normx, alpha, vv, s, key
+        integer :: m, n, i, j, k, p
+
+        m = SIZE(A,1)
+        n = SIZE(A,2)
+        if (SIZE(b) /= m) then
+            error stop "linAlgQuadPrecision_leastSquares: SIZE(b) must be equal to SIZE(A,1)"
+        end if
+        if (m < n) then
+            error stop "linAlgQuadPrecision_leastSquares: A must have at least as many rows as columns"
+        end if
+
+        ! sort the rows by decreasing size (insertion sort, the rows usually come
+        ! close to sorted already)
+        allocate(rowSize(m), perm(m))
+        do i=1,m
+            rowSize(i) = MAX(MAXVAL(ABS(A(i,:))), ABS(b(i)))
+            perm(i) = i
+        end do
+        do i=2,m
+            p = perm(i)
+            key = rowSize(p)
+            j = i - 1
+            do while (j >= 1)
+                if (rowSize(perm(j)) >= key) exit
+                perm(j+1) = perm(j)
+                j = j - 1
+            end do
+            perm(j+1) = p
+        end do
+        R = A(perm,:)
+        c = b(perm)
+
+        ! Householder QR, applied to b as it goes
+        allocate(v(m))
+        do j=1,n
+            normx = NORM2(R(j:m,j))
+            if (normx <= 0.0_qp) cycle
+            alpha = -SIGN(normx, R(j,j))
+            v(j:m) = R(j:m,j)
+            v(j) = v(j) - alpha
+            vv = DOT_PRODUCT(v(j:m), v(j:m))
+            if (vv <= 0.0_qp) cycle
+            do k=j,n
+                s = 2.0_qp*DOT_PRODUCT(v(j:m), R(j:m,k))/vv
+                R(j:m,k) = R(j:m,k) - s*v(j:m)
+            end do
+            s = 2.0_qp*DOT_PRODUCT(v(j:m), c(j:m))/vv
+            c(j:m) = c(j:m) - s*v(j:m)
+        end do
+
+        ! back substitution with the upper triangle of R
+        do i=n,1,-1
+            x(i) = (c(i) - DOT_PRODUCT(R(i,i+1:n), x(i+1:n)))/R(i,i)
+        end do
+
+    end function linAlgQuadPrecision_leastSquares
 
 end module linAlgQuadPrecision

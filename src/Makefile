@@ -59,7 +59,7 @@ endif
 OBJ := definitions.o readParamFile.o simulation.o gridBlock.o gridState.o grid.o \
        linAlgQuadPrecision.o GP.o reconstruct.o \
        boundaryConditions.o eos.o convert.o initialCondition.o output.o \
-       eigen.o cfl.o getFluxes.o timeStep.o riemannSolver.o detect.o FLICDdivB.o \
+       eigen.o cfl.o getFluxes.o timeStep.o riemannSolver.o detect.o GPCT.o \
        mhd_driver.o
 
 .PHONY: all
@@ -94,23 +94,23 @@ readParamFile.o: definitions.o
 simulation.o: definitions.o readParamFile.o
 gridBlock.o: definitions.o
 gridState.o: definitions.o gridBlock.o
-grid.o: definitions.o readParamFile.o gridBlock.o gridState.o
+grid.o: definitions.o readParamFile.o simulation.o gridBlock.o gridState.o GPCT.o
 linAlgQuadPrecision.o: definitions.o
 GP.o: definitions.o readParamFile.o linAlgQuadPrecision.o
 boundaryConditions.o: definitions.o readParamFile.o simulation.o gridBlock.o
 eos.o: simulation.o
 convert.o: definitions.o eos.o simulation.o
-initialCondition.o: definitions.o readParamFile.o eos.o simulation.o boundaryConditions.o convert.o gridBlock.o gridState.o
-output.o: definitions.o gridBlock.o gridState.o simulation.o
+initialCondition.o: definitions.o readParamFile.o simulation.o boundaryConditions.o convert.o gridBlock.o gridState.o GPCT.o
+output.o: definitions.o gridBlock.o gridState.o simulation.o GPCT.o
 eigen.o: definitions.o simulation.o
 cfl.o: definitions.o simulation.o eigen.o gridBlock.o gridState.o
-reconstruct.o: definitions.o gridBlock.o GP.o convert.o detect.o
+reconstruct.o: definitions.o gridBlock.o GP.o convert.o detect.o boundaryConditions.o
 riemannSolver.o: definitions.o simulation.o eigen.o convert.o GP.o
 getFluxes.o: definitions.o gridBlock.o riemannSolver.o GP.o
 detect.o: definitions.o gridBlock.o convert.o
-FLICDdivB.o: definitions.o gridBlock.o
-timeStep.o: definitions.o gridBlock.o gridState.o convert.o boundaryConditions.o reconstruct.o getFluxes.o detect.o FLICDdivB.o
-mhd_driver.o: definitions.o simulation.o GP.o grid.o initialCondition.o output.o cfl.o reconstruct.o timeStep.o
+GPCT.o: definitions.o gridBlock.o simulation.o readParamFile.o linAlgQuadPrecision.o GP.o boundaryConditions.o
+timeStep.o: definitions.o simulation.o gridBlock.o gridState.o convert.o boundaryConditions.o reconstruct.o getFluxes.o detect.o GPCT.o
+mhd_driver.o: definitions.o simulation.o GP.o GPCT.o grid.o initialCondition.o output.o cfl.o reconstruct.o timeStep.o
 
 .PHONY: clean
 clean:

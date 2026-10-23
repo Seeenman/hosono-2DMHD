@@ -9,7 +9,7 @@ module timeStep
     use getFluxes, only: getFluxes_
     use GP, only: GP_maxRadius
     use detect, only: detect_ALL
-    use FLICDdivB, only: FLICDdivB_fluxCorrections
+    use GPCT, only: GPCT_correctFluxes
 
     implicit none
 
@@ -78,7 +78,7 @@ contains
         ! and compute everything on the first pass of the MOOD loop
         blk%scheme = GP_maxRadius
         blk%recompute = .true.
-        blk%recomputeFLICD = .true.
+        blk%recomputeUpdate = .true.
 
         exit_mood_loop = .false.
 
@@ -97,9 +97,10 @@ contains
             ! This fills in blk%fluxRaw as well as blk%flux.
             call getFluxes_(blk)
 
-            ! Call FLICDdivB here for cell centred constrained transport
+            ! replace the fluxes of the magnetic field with the GPCT ones,
+            ! which keep its corner divergence at round off.
             ! blk%fluxRaw isn't changed by this subroutine, only blk%flux is
-            call FLICDdivB_fluxCorrections(blk)
+            call GPCT_correctFluxes(blk)
 
             ! only cells flagged by the MOOD loop have new fluxes. Unew
             ! keeps the values from the last pass everywhere else
@@ -107,7 +108,7 @@ contains
             !$omp parallel do collapse(2) default(none) shared(blk,U,Unew,dt,dx,dy) private(i,j)
             do j=blk%strtIdx(ydir), blk%stopIdx(ydir)
                 do i=blk%strtIdx(xdir), blk%stopIdx(xdir)
-                    if (blk%recomputeFLICD(i,j)) then
+                    if (blk%recomputeUpdate(i,j)) then
                         ! the unsplit finite volume update
                         Unew(:,i,j) = U(:,i,j) &
                             - (dt/dx)*(blk%flux(:,xdir,i+1,j) - blk%flux(:,xdir,i,j)) &
