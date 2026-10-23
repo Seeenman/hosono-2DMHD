@@ -32,6 +32,11 @@ module linAlgQuadPrecision
         module procedure linAlgQuadPrecision_solveSPD_vecRHS
     end interface linAlgQuadPrecision_solveSPD
 
+    interface linAlgQuadPrecision_leastSquares
+        module procedure linAlgQuadPrecision_leastSquares_matRHS
+        module procedure linAlgQuadPrecision_leastSquares_vecRHS
+    end interface linAlgQuadPrecision_leastSquares
+
 contains
 
     pure subroutine linAlgQuadPrecision_LU(A, L, U, p)
@@ -394,26 +399,26 @@ contains
         
     end function linAlgQuadPrecision_solveSPD_vecRHS
 
-    pure function linAlgQuadPrecision_leastSquares(A, b) result(x)
-        ! Solves the least squares problem min ||Ax-b|| for x, where A is mxn with
-        ! m >= n and full column rank, with Householder QR. The rows are first sorted
-        ! by decreasing size, which keeps the solution accurate when the rows are
-        ! scaled very differently, i.e. for a weighted least squares problem whose
-        ! weights span many orders of magnitude (Powell and Reid 1969).
+    pure function linAlgQuadPrecision_leastSquares_matRHS(A, b) result(x)
+        ! Solves the least squares problems min ||Ax-b|| for x, one for each column of
+        ! b, where A is mxn with m >= n and full column rank, with Householder QR. The
+        ! rows are first sorted by decreasing size, which keeps the solution accurate
+        ! when the rows are scaled very differently, i.e. for a weighted least squares
+        ! problem whose weights span many orders of magnitude (Powell and Reid 1969).
         implicit none
         real(qp), intent(in) :: A(:,:)
-        real(qp), intent(in) :: b(:)
-        real(qp) :: x(SIZE(A,2))
+        real(qp), intent(in) :: b(:,:)
+        real(qp) :: x(SIZE(A,2), SIZE(b,2))
         ! local variables
-        real(qp), allocatable :: R(:,:), c(:), v(:), rowSize(:)
+        real(qp), allocatable :: R(:,:), c(:,:), v(:), rowSize(:)
         integer, allocatable :: perm(:)
         real(qp) :: normx, alpha, vv, s, key
         integer :: m, n, i, j, k, p
 
         m = SIZE(A,1)
         n = SIZE(A,2)
-        if (SIZE(b) /= m) then
-            error stop "linAlgQuadPrecision_leastSquares: SIZE(b) must be equal to SIZE(A,1)"
+        if (SIZE(b,1) /= m) then
+            error stop "linAlgQuadPrecision_leastSquares: SIZE(b,1) must be equal to SIZE(A,1)"
         end if
         if (m < n) then
             error stop "linAlgQuadPrecision_leastSquares: A must have at least as many rows as columns"
@@ -423,7 +428,7 @@ contains
         ! close to sorted already)
         allocate(rowSize(m), perm(m))
         do i=1,m
-            rowSize(i) = MAX(MAXVAL(ABS(A(i,:))), ABS(b(i)))
+            rowSize(i) = MAX(MAXVAL(ABS(A(i,:))), MAXVAL(ABS(b(i,:))))
             perm(i) = i
         end do
         do i=2,m
@@ -438,7 +443,7 @@ contains
             perm(j+1) = p
         end do
         R = A(perm,:)
-        c = b(perm)
+        c = b(perm,:)
 
         ! Householder QR, applied to b as it goes
         allocate(v(m))
@@ -454,15 +459,33 @@ contains
                 s = 2.0_qp*DOT_PRODUCT(v(j:m), R(j:m,k))/vv
                 R(j:m,k) = R(j:m,k) - s*v(j:m)
             end do
-            s = 2.0_qp*DOT_PRODUCT(v(j:m), c(j:m))/vv
-            c(j:m) = c(j:m) - s*v(j:m)
+            do k=1,SIZE(b,2)
+                s = 2.0_qp*DOT_PRODUCT(v(j:m), c(j:m,k))/vv
+                c(j:m,k) = c(j:m,k) - s*v(j:m)
+            end do
         end do
 
         ! back substitution with the upper triangle of R
-        do i=n,1,-1
-            x(i) = (c(i) - DOT_PRODUCT(R(i,i+1:n), x(i+1:n)))/R(i,i)
+        do k=1,SIZE(b,2)
+            do i=n,1,-1
+                x(i,k) = (c(i,k) - DOT_PRODUCT(R(i,i+1:n), x(i+1:n,k)))/R(i,i)
+            end do
         end do
 
-    end function linAlgQuadPrecision_leastSquares
+    end function linAlgQuadPrecision_leastSquares_matRHS
+
+    pure function linAlgQuadPrecision_leastSquares_vecRHS(A, b) result(x)
+        ! linAlgQuadPrecision_leastSquares_matRHS for a single right hand side
+        implicit none
+        real(qp), intent(in) :: A(:,:)
+        real(qp), intent(in) :: b(:)
+        real(qp) :: x(SIZE(A,2))
+        ! local variables
+        real(qp) :: xm(SIZE(A,2),1)
+
+        xm = linAlgQuadPrecision_leastSquares_matRHS(A, RESHAPE(b, [SIZE(b), 1]))
+        x = xm(:,1)
+
+    end function linAlgQuadPrecision_leastSquares_vecRHS
 
 end module linAlgQuadPrecision
