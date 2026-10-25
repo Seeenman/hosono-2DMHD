@@ -26,6 +26,7 @@ module simulation
     ! time integrator choices, converted from sim_timeIntegrator in simulation_init
     integer, parameter :: sim_rk3 = 1
     integer, parameter :: sim_ssprk104 = 2
+    integer, parameter :: sim_ssprk54 = 3
     integer :: sim_timeIntegratorID
 
     ! output type
@@ -110,11 +111,13 @@ contains
             sim_timeIntegratorID = sim_rk3
         case ('ssprk104')
             sim_timeIntegratorID = sim_ssprk104
+        case ('ssprk54')
+            sim_timeIntegratorID = sim_ssprk54
         case default
             write(*,*) "==================================================================="
             write(*,*) "Unrecognized choice of time integrator: ", trim(sim_timeIntegrator)
             write(*,*) "Please check that, in your parameter file, the value of"
-            write(*,*) "sim_timeIntegrator is set to one of rk3, ssprk3, ssprk104"
+            write(*,*) "sim_timeIntegrator is set to one of rk3, ssprk3, ssprk54, ssprk104"
             write(*,*) "==================================================================="
             stop
         end select

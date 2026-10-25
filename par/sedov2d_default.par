@@ -17,7 +17,7 @@ sim_tmax = 0.05
 sim_nstepmax = 1000000
 sim_forceHydro = .true.
 sim_GPCTorder = 4 # order of the GPCT div(B) control (2, 4, 6, or 8)
-sim_timeIntegrator = 'rk3' # 'rk3' (SSP-RK3) or 'ssprk104' (the 10 stage SSP-RK4 of Ketcheson 2008, linearly stable to about 2.3x the cfl of rk3)
+sim_timeIntegrator = 'rk3' # 'rk3' (SSP-RK3), 'ssprk54' (5 stage SSP-RK4, Spiteri and Ruuth 2002) or 'ssprk104' (10 stage SSP-RK4, Ketcheson 2008)
 
 ## =============================
 ## input/output parameters

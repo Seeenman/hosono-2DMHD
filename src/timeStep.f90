@@ -10,7 +10,7 @@ module timeStep
     use GP, only: GP_maxRadius
     use detect, only: detect_ALL
     use GPCT, only: GPCT_correctFluxes
-    use simulation, only: sim_timeIntegratorID, sim_rk3, sim_ssprk104
+    use simulation, only: sim_timeIntegratorID, sim_rk3, sim_ssprk104, sim_ssprk54
 
     implicit none
 
@@ -33,6 +33,8 @@ contains
             state%U = timeStep_RK3(dt, blk, state%U)
         case (sim_ssprk104)
             state%U = timeStep_SSPRK104(dt, blk, state%U)
+        case (sim_ssprk54)
+            state%U = timeStep_SSPRK54(dt, blk, state%U)
         end select
 
         !$omp parallel do collapse(2) default(none) shared(state) private(i,j)
@@ -228,5 +230,66 @@ contains
         Unew = q2 + 3*q1/5.0
 
     end function timeStep_SSPRK104
+
+    function timeStep_SSPRK54(dt, blk, U) result(Unew)
+        ! purpose:   advance U by dt with the five stage, fourth order SSP
+        !            Runge-Kutta method of Spiteri and Ruuth (2002, SIAM J.
+        !            Numer. Anal. 40, 469), SSP coefficient 1.508. In Shu-Osher
+        !            form, with L = -div F,
+        !              U1 = U + b10 dt L(U)
+        !              U2 = a20 U + a21 U1 + b21 dt L(U1)
+        !              U3 = a30 U + a32 U2 + b32 dt L(U2)
+        !              U4 = a40 U + a43 U3 + b43 dt L(U3)
+        !              Unew = a52 U2 + a53 U3 + b53 dt L(U3) + a54 U4 + b54 dt L(U4)
+        !            Every dt L term is positive; flipping the sign of the
+        !            b53 term breaks even first order. Each pair a U + b dt L(U)
+        !            is done as a forward Euler step of (b/a) dt so that the
+        !            MOOD loop runs on it, and b43/a43 = b53/a53 lets the
+        !            U3 step be shared by U4 and Unew.
+        !            For 7th order reconstruction its linear stability limit is
+        !            about 1.5 times RK3's, so it costs about 8% more than RK3
+        !            per unit time where that limit sets dt.
+        !
+        ! Inputs:    - dt (real) the time step
+        !            - blk (gridBlock_t) the block U lives on
+        !            - U (real array) the conservative variables at time t
+        !
+        ! Outputs:   - Unew (real array) the conservative variables at t + dt
+        ! ------------------------------------------------------------
+        implicit none
+        real, intent(in) :: dt
+        type(gridBlock_t), intent(in out) :: blk
+        real, intent(in) :: U(nConsVars, &
+                              blk%minIdx(xdir):blk%maxIdx(xdir), &
+                              blk%minIdx(ydir):blk%maxIdx(ydir))
+        real :: Unew(nConsVars, &
+                     blk%minIdx(xdir):blk%maxIdx(xdir), &
+                     blk%minIdx(ydir):blk%maxIdx(ydir))
+        ! local variables
+        real, dimension(nConsVars, &
+            blk%minIdx(xdir):blk%maxIdx(xdir), &
+            blk%minIdx(ydir):blk%maxIdx(ydir)) :: U1, U2, U3
+        real, parameter :: b10 = 0.391752226571890
+        real, parameter :: a20 = 0.444370493651235, a21 = 0.555629506348765, b21 = 0.368410593050371
+        real, parameter :: a30 = 0.620101851488403, a32 = 0.379898148511597, b32 = 0.251891774271694
+        real, parameter :: a40 = 0.178079954393132, a43 = 0.821920045606868, b43 = 0.544974750228521
+        real, parameter :: a52 = 0.517231671970585, a53 = 0.096059710526147, &
+                           a54 = 0.386708617503269, b54 = 0.226007483236906
+
+        U1 = timeStep_forwardEuler(b10*dt, blk, U)
+        call boundaryConditions_applyBlk(blk, U1)
+        U2 = a20*U + a21*timeStep_forwardEuler((b21/a21)*dt, blk, U1)
+        call boundaryConditions_applyBlk(blk, U2)
+        U3 = a30*U + a32*timeStep_forwardEuler((b32/a32)*dt, blk, U2)
+        call boundaryConditions_applyBlk(blk, U3)
+        ! U3 + (b43/a43) dt L(U3), used by both U4 and Unew
+        U3 = timeStep_forwardEuler((b43/a43)*dt, blk, U3)
+        call boundaryConditions_applyBlk(blk, U3)
+        ! U1 now holds U4
+        U1 = a40*U + a43*U3
+        call boundaryConditions_applyBlk(blk, U1)
+        Unew = a52*U2 + a53*U3 + a54*timeStep_forwardEuler((b54/a54)*dt, blk, U1)
+
+    end function timeStep_SSPRK54
 
 end module timeStep
