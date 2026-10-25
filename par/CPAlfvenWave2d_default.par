@@ -17,6 +17,7 @@ sim_tmax = 1.0 # one wave period, the exact solution at tmax is the initial cond
 sim_nstepmax = 1000000
 sim_forceHydro = .false.
 sim_GPCTorder = 4 # order of the GPCT div(B) control (2, 4, 6, or 8)
+sim_timeIntegrator = 'rk3' # 'rk3' (SSP-RK3) or 'ssprk104' (the 10 stage SSP-RK4 of Ketcheson 2008, linearly stable to about 2.3x the cfl of rk3)
 
 ## =============================
 ## input/output parameters

@@ -10,6 +10,7 @@ module timeStep
     use GP, only: GP_maxRadius
     use detect, only: detect_ALL
     use GPCT, only: GPCT_correctFluxes
+    use simulation, only: sim_timeIntegratorID, sim_rk3, sim_ssprk104
 
     implicit none
 
@@ -27,8 +28,13 @@ contains
         ! local variables
         integer :: i, j
 
-        state%U = timeStep_RK3(dt, blk, state%U)
-        
+        select case (sim_timeIntegratorID)
+        case (sim_rk3)
+            state%U = timeStep_RK3(dt, blk, state%U)
+        case (sim_ssprk104)
+            state%U = timeStep_SSPRK104(dt, blk, state%U)
+        end select
+
         !$omp parallel do collapse(2) default(none) shared(state) private(i,j)
         do j=blk%strtIdx(ydir), blk%stopIdx(ydir)
             do i=blk%strtIdx(xdir), blk%stopIdx(xdir)
@@ -170,5 +176,57 @@ contains
         Unew = (U + 2*U3)/3.0
 
     end function timeStep_RK3
+
+    function timeStep_SSPRK104(dt, blk, U) result(Unew)
+        ! purpose:   advance U by dt with the ten stage, fourth order SSP
+        !            Runge-Kutta method of Ketcheson (2008, SIAM J. Sci.
+        !            Comput. 30, 2113) in its two register form. Every stage
+        !            is a forward Euler step of dt/6, so the MOOD loop runs
+        !            on each stage and the SSP coefficient is 6: dt can be
+        !            6 times the forward Euler limit, against 1 for RK3.
+        !            The linear stability limit with 7th order upwind
+        !            reconstruction is only about 2.3 times RK3's, so where
+        !            that limit sets dt this costs more per unit time than
+        !            RK3; it pays off through its 4th order accuracy.
+        !
+        ! Inputs:    - dt (real) the time step
+        !            - blk (gridBlock_t) the block U lives on
+        !            - U (real array) the conservative variables at time t
+        !
+        ! Outputs:   - Unew (real array) the conservative variables at t + dt
+        ! ------------------------------------------------------------
+        implicit none
+        real, intent(in) :: dt
+        type(gridBlock_t), intent(in out) :: blk
+        real, intent(in) :: U(nConsVars, &
+                              blk%minIdx(xdir):blk%maxIdx(xdir), &
+                              blk%minIdx(ydir):blk%maxIdx(ydir))
+        real :: Unew(nConsVars, &
+                     blk%minIdx(xdir):blk%maxIdx(xdir), &
+                     blk%minIdx(ydir):blk%maxIdx(ydir))
+        ! local variables
+        real, dimension(nConsVars, &
+            blk%minIdx(xdir):blk%maxIdx(xdir), &
+            blk%minIdx(ydir):blk%maxIdx(ydir)) :: q1, q2
+        integer :: s
+
+        q1 = U
+        do s=1,5
+            q1 = timeStep_forwardEuler(dt/6.0, blk, q1)
+            call boundaryConditions_applyBlk(blk, q1)
+        end do
+        q2 = (U + 9*q1)/25.0
+        q1 = 15*q2 - 5*q1
+        call boundaryConditions_applyBlk(blk, q2)
+        call boundaryConditions_applyBlk(blk, q1)
+        do s=6,9
+            q1 = timeStep_forwardEuler(dt/6.0, blk, q1)
+            call boundaryConditions_applyBlk(blk, q1)
+        end do
+        ! the last stage, q2 + (3/5) q1 + (dt/10) F(q1), as a forward Euler step of dt/6
+        q1 = timeStep_forwardEuler(dt/6.0, blk, q1)
+        Unew = q2 + 3*q1/5.0
+
+    end function timeStep_SSPRK104
 
 end module timeStep

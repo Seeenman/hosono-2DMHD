@@ -14,7 +14,7 @@ module simulation
 
     ! solver options
     character(len=max_string_length) :: sim_riemannSolver, sim_BC, &
-                                        sim_dataFileBaseName
+                                        sim_dataFileBaseName, sim_timeIntegrator
 
     ! Riemann solver choices. sim_riemannSolver is converted to one of these
     ! once in simulation_init so that the string isn't compared inside of hot loops
@@ -22,6 +22,11 @@ module simulation
     integer, parameter :: sim_hllMHD = 2
     integer, parameter :: sim_roeMHD = 3
     integer :: sim_riemannSolverID
+
+    ! time integrator choices, converted from sim_timeIntegrator in simulation_init
+    integer, parameter :: sim_rk3 = 1
+    integer, parameter :: sim_ssprk104 = 2
+    integer :: sim_timeIntegratorID
 
     ! output type
     logical :: sim_outputHdf5, sim_outputAscii, sim_forceHydro
@@ -91,6 +96,25 @@ contains
             write(*,*) "Unrecognized choice of riemann solver: ", trim(sim_riemannSolver)
             write(*,*) "Please check that, in your parameter file, the value of"
             write(*,*) "sim_riemannSolver is set to one of hllc, hllcmhd, hll, hllmhd, roe, roemhd"
+            write(*,*) "==================================================================="
+            stop
+        end select
+
+        ! optional, SSP-RK3 by default
+        sim_timeIntegrator = 'rk3'
+        if (readParamFile_isPresent(paramfile, 'sim_timeIntegrator')) then
+            sim_timeIntegrator = readParamFile_char(paramfile, 'sim_timeIntegrator')
+        end if
+        select case (trim(sim_timeIntegrator))
+        case ('rk3', 'ssprk3')
+            sim_timeIntegratorID = sim_rk3
+        case ('ssprk104')
+            sim_timeIntegratorID = sim_ssprk104
+        case default
+            write(*,*) "==================================================================="
+            write(*,*) "Unrecognized choice of time integrator: ", trim(sim_timeIntegrator)
+            write(*,*) "Please check that, in your parameter file, the value of"
+            write(*,*) "sim_timeIntegrator is set to one of rk3, ssprk3, ssprk104"
             write(*,*) "==================================================================="
             stop
         end select
