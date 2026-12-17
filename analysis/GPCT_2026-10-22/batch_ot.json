@@ -1,0 +1,55 @@
+{
+ "exe": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/_build_gpct_rel/hosono-2DMHD.ex",
+ "par_dir": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/par",
+ "root": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/_simulations/GPCT_2026-10-22/Orszag-Tang_vortex2d",
+ "runs": [
+  {
+   "name": "Orszag-Tang_vortex2d-GPCT2-Nx_256-Ny_256",
+   "problem": "Orszag-Tang_vortex2d",
+   "set": {
+    "sim_GPCTorder": 2,
+    "grid_Nx": 256,
+    "grid_Ny": 256,
+    "GP_ell": 0.0234375,
+    "sim_tmax": 1.0,
+    "sim_outputFreqTime": 0.1
+   }
+  },
+  {
+   "name": "Orszag-Tang_vortex2d-GPCT4-Nx_256-Ny_256",
+   "problem": "Orszag-Tang_vortex2d",
+   "set": {
+    "sim_GPCTorder": 4,
+    "grid_Nx": 256,
+    "grid_Ny": 256,
+    "GP_ell": 0.0234375,
+    "sim_tmax": 1.0,
+    "sim_outputFreqTime": 0.1
+   }
+  },
+  {
+   "name": "Orszag-Tang_vortex2d-GPCT6-Nx_256-Ny_256",
+   "problem": "Orszag-Tang_vortex2d",
+   "set": {
+    "sim_GPCTorder": 6,
+    "grid_Nx": 256,
+    "grid_Ny": 256,
+    "GP_ell": 0.0234375,
+    "sim_tmax": 1.0,
+    "sim_outputFreqTime": 0.1
+   }
+  },
+  {
+   "name": "Orszag-Tang_vortex2d-GPCT8-Nx_256-Ny_256",
+   "problem": "Orszag-Tang_vortex2d",
+   "set": {
+    "sim_GPCTorder": 8,
+    "grid_Nx": 256,
+    "grid_Ny": 256,
+    "GP_ell": 0.0234375,
+    "sim_tmax": 1.0,
+    "sim_outputFreqTime": 0.1
+   }
+  }
+ ]
+}

@@ -1,0 +1,9 @@
+{"root": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/_simulations/GPCT_2026-10-22/CPAlfvenWave2d_dtcheck",
+ "exe": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/_build_gpct_rel/hosono-2DMHD.ex",
+ "par_dir": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/par",
+ "runs": [
+  {"name": "GPCT8-Nx_128-cfl_0.05", "problem": "CPAlfvenWave2d", "set": {"sim_GPCTorder": 8, "GP_maxRadius": 3, "GP_ell": 0.42, "grid_Nx": 128, "grid_Ny": 64, "sim_cfl": 0.05, "sim_outputFreqTime": 1.0}},
+  {"name": "GPCT8-Nx_128-cfl_0.025", "problem": "CPAlfvenWave2d", "set": {"sim_GPCTorder": 8, "GP_maxRadius": 3, "GP_ell": 0.42, "grid_Nx": 128, "grid_Ny": 64, "sim_cfl": 0.025, "sim_outputFreqTime": 1.0}},
+  {"name": "GPCT6-Nx_128-cfl_0.05", "problem": "CPAlfvenWave2d", "set": {"sim_GPCTorder": 6, "GP_maxRadius": 3, "GP_ell": 0.42, "grid_Nx": 128, "grid_Ny": 64, "sim_cfl": 0.05, "sim_outputFreqTime": 1.0}},
+  {"name": "GPCT6-Nx_128-cfl_0.025", "problem": "CPAlfvenWave2d", "set": {"sim_GPCTorder": 6, "GP_maxRadius": 3, "GP_ell": 0.42, "grid_Nx": 128, "grid_Ny": 64, "sim_cfl": 0.025, "sim_outputFreqTime": 1.0}}
+ ]}

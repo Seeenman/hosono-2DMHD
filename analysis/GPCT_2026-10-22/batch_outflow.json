@@ -1,0 +1,8 @@
+{"root": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/_simulations/GPCT_2026-10-22/fieldLoop2d_outflow",
+ "exe": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/_build_gpct_rel/hosono-2DMHD.ex",
+ "par_dir": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/par",
+ "runs": [
+  {"name": "fieldLoop2d-outflow-GPCT2", "problem": "fieldLoop2d", "set": {"sim_GPCTorder": 2, "sim_BC": "'outflow'", "sim_tmax": 0.6, "sim_outputFreqTime": 0.05}},
+  {"name": "fieldLoop2d-outflow-GPCT4", "problem": "fieldLoop2d", "set": {"sim_GPCTorder": 4, "sim_BC": "'outflow'", "sim_tmax": 0.6, "sim_outputFreqTime": 0.05}},
+  {"name": "fieldLoop2d-outflow-GPCT6", "problem": "fieldLoop2d", "set": {"sim_GPCTorder": 6, "sim_BC": "'outflow'", "sim_tmax": 0.6, "sim_outputFreqTime": 0.05}}
+ ]}

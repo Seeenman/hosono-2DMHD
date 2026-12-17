@@ -1,0 +1,12 @@
+{"root": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/_simulations/GPCT_2026-10-22/debug",
+ "exe": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/_build_gpct/hosono-2DMHD.ex",
+ "par_dir": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/par",
+ "runs": [
+  {"name": "fl8", "problem": "fieldLoop2d", "set": {"sim_GPCTorder": 8, "grid_Nx": 32, "grid_Ny": 16, "sim_nstepmax": 3}},
+  {"name": "fl2", "problem": "fieldLoop2d", "set": {"sim_GPCTorder": 2, "grid_Nx": 32, "grid_Ny": 16, "sim_nstepmax": 3}},
+  {"name": "ot8", "problem": "Orszag-Tang_vortex2d", "set": {"sim_GPCTorder": 8, "grid_Nx": 32, "grid_Ny": 32, "sim_nstepmax": 3}},
+  {"name": "ot6R1", "problem": "Orszag-Tang_vortex2d", "set": {"sim_GPCTorder": 6, "GP_maxRadius": 1, "grid_Nx": 32, "grid_Ny": 32, "sim_nstepmax": 3}},
+  {"name": "sedov8", "problem": "sedov2d", "set": {"sim_GPCTorder": 8, "grid_Nx": 32, "grid_Ny": 32, "sim_nstepmax": 3}},
+  {"name": "sedov4", "problem": "sedov2d", "set": {"sim_GPCTorder": 4, "grid_Nx": 32, "grid_Ny": 32, "sim_nstepmax": 3}},
+  {"name": "explosion6", "problem": "explosion2d", "set": {"sim_GPCTorder": 6, "grid_Nx": 32, "grid_Ny": 32, "sim_nstepmax": 3}}
+ ]}

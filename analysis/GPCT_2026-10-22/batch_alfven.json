@@ -1,0 +1,215 @@
+{
+ "exe": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/_build_gpct_rel/hosono-2DMHD.ex",
+ "par_dir": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/par",
+ "root": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/_simulations/GPCT_2026-10-22/CPAlfvenWave2d",
+ "runs": [
+  {
+   "name": "CPAlfvenWave2d-GPCT2-R3-Nx_32-Ny_16",
+   "problem": "CPAlfvenWave2d",
+   "set": {
+    "sim_GPCTorder": 2,
+    "GP_maxRadius": 3,
+    "GP_ell": 0.42,
+    "grid_Nx": 32,
+    "grid_Ny": 16,
+    "sim_cfl": 0.4,
+    "sim_outputFreqTime": 1.0
+   }
+  },
+  {
+   "name": "CPAlfvenWave2d-GPCT2-R3-Nx_64-Ny_32",
+   "problem": "CPAlfvenWave2d",
+   "set": {
+    "sim_GPCTorder": 2,
+    "GP_maxRadius": 3,
+    "GP_ell": 0.42,
+    "grid_Nx": 64,
+    "grid_Ny": 32,
+    "sim_cfl": 0.2,
+    "sim_outputFreqTime": 1.0
+   }
+  },
+  {
+   "name": "CPAlfvenWave2d-GPCT2-R3-Nx_128-Ny_64",
+   "problem": "CPAlfvenWave2d",
+   "set": {
+    "sim_GPCTorder": 2,
+    "GP_maxRadius": 3,
+    "GP_ell": 0.42,
+    "grid_Nx": 128,
+    "grid_Ny": 64,
+    "sim_cfl": 0.1,
+    "sim_outputFreqTime": 1.0
+   }
+  },
+  {
+   "name": "CPAlfvenWave2d-GPCT2-R3-Nx_256-Ny_128",
+   "problem": "CPAlfvenWave2d",
+   "set": {
+    "sim_GPCTorder": 2,
+    "GP_maxRadius": 3,
+    "GP_ell": 0.42,
+    "grid_Nx": 256,
+    "grid_Ny": 128,
+    "sim_cfl": 0.05,
+    "sim_outputFreqTime": 1.0
+   }
+  },
+  {
+   "name": "CPAlfvenWave2d-GPCT4-R3-Nx_32-Ny_16",
+   "problem": "CPAlfvenWave2d",
+   "set": {
+    "sim_GPCTorder": 4,
+    "GP_maxRadius": 3,
+    "GP_ell": 0.42,
+    "grid_Nx": 32,
+    "grid_Ny": 16,
+    "sim_cfl": 0.4,
+    "sim_outputFreqTime": 1.0
+   }
+  },
+  {
+   "name": "CPAlfvenWave2d-GPCT4-R3-Nx_64-Ny_32",
+   "problem": "CPAlfvenWave2d",
+   "set": {
+    "sim_GPCTorder": 4,
+    "GP_maxRadius": 3,
+    "GP_ell": 0.42,
+    "grid_Nx": 64,
+    "grid_Ny": 32,
+    "sim_cfl": 0.2,
+    "sim_outputFreqTime": 1.0
+   }
+  },
+  {
+   "name": "CPAlfvenWave2d-GPCT4-R3-Nx_128-Ny_64",
+   "problem": "CPAlfvenWave2d",
+   "set": {
+    "sim_GPCTorder": 4,
+    "GP_maxRadius": 3,
+    "GP_ell": 0.42,
+    "grid_Nx": 128,
+    "grid_Ny": 64,
+    "sim_cfl": 0.1,
+    "sim_outputFreqTime": 1.0
+   }
+  },
+  {
+   "name": "CPAlfvenWave2d-GPCT4-R3-Nx_256-Ny_128",
+   "problem": "CPAlfvenWave2d",
+   "set": {
+    "sim_GPCTorder": 4,
+    "GP_maxRadius": 3,
+    "GP_ell": 0.42,
+    "grid_Nx": 256,
+    "grid_Ny": 128,
+    "sim_cfl": 0.05,
+    "sim_outputFreqTime": 1.0
+   }
+  },
+  {
+   "name": "CPAlfvenWave2d-GPCT6-R3-Nx_32-Ny_16",
+   "problem": "CPAlfvenWave2d",
+   "set": {
+    "sim_GPCTorder": 6,
+    "GP_maxRadius": 3,
+    "GP_ell": 0.42,
+    "grid_Nx": 32,
+    "grid_Ny": 16,
+    "sim_cfl": 0.4,
+    "sim_outputFreqTime": 1.0
+   }
+  },
+  {
+   "name": "CPAlfvenWave2d-GPCT6-R3-Nx_64-Ny_32",
+   "problem": "CPAlfvenWave2d",
+   "set": {
+    "sim_GPCTorder": 6,
+    "GP_maxRadius": 3,
+    "GP_ell": 0.42,
+    "grid_Nx": 64,
+    "grid_Ny": 32,
+    "sim_cfl": 0.2,
+    "sim_outputFreqTime": 1.0
+   }
+  },
+  {
+   "name": "CPAlfvenWave2d-GPCT6-R3-Nx_128-Ny_64",
+   "problem": "CPAlfvenWave2d",
+   "set": {
+    "sim_GPCTorder": 6,
+    "GP_maxRadius": 3,
+    "GP_ell": 0.42,
+    "grid_Nx": 128,
+    "grid_Ny": 64,
+    "sim_cfl": 0.1,
+    "sim_outputFreqTime": 1.0
+   }
+  },
+  {
+   "name": "CPAlfvenWave2d-GPCT6-R3-Nx_256-Ny_128",
+   "problem": "CPAlfvenWave2d",
+   "set": {
+    "sim_GPCTorder": 6,
+    "GP_maxRadius": 3,
+    "GP_ell": 0.42,
+    "grid_Nx": 256,
+    "grid_Ny": 128,
+    "sim_cfl": 0.05,
+    "sim_outputFreqTime": 1.0
+   }
+  },
+  {
+   "name": "CPAlfvenWave2d-GPCT8-R3-Nx_32-Ny_16",
+   "problem": "CPAlfvenWave2d",
+   "set": {
+    "sim_GPCTorder": 8,
+    "GP_maxRadius": 3,
+    "GP_ell": 0.42,
+    "grid_Nx": 32,
+    "grid_Ny": 16,
+    "sim_cfl": 0.4,
+    "sim_outputFreqTime": 1.0
+   }
+  },
+  {
+   "name": "CPAlfvenWave2d-GPCT8-R3-Nx_64-Ny_32",
+   "problem": "CPAlfvenWave2d",
+   "set": {
+    "sim_GPCTorder": 8,
+    "GP_maxRadius": 3,
+    "GP_ell": 0.42,
+    "grid_Nx": 64,
+    "grid_Ny": 32,
+    "sim_cfl": 0.2,
+    "sim_outputFreqTime": 1.0
+   }
+  },
+  {
+   "name": "CPAlfvenWave2d-GPCT8-R3-Nx_128-Ny_64",
+   "problem": "CPAlfvenWave2d",
+   "set": {
+    "sim_GPCTorder": 8,
+    "GP_maxRadius": 3,
+    "GP_ell": 0.42,
+    "grid_Nx": 128,
+    "grid_Ny": 64,
+    "sim_cfl": 0.1,
+    "sim_outputFreqTime": 1.0
+   }
+  },
+  {
+   "name": "CPAlfvenWave2d-GPCT8-R3-Nx_256-Ny_128",
+   "problem": "CPAlfvenWave2d",
+   "set": {
+    "sim_GPCTorder": 8,
+    "GP_maxRadius": 3,
+    "GP_ell": 0.42,
+    "grid_Nx": 256,
+    "grid_Ny": 128,
+    "sim_cfl": 0.05,
+    "sim_outputFreqTime": 1.0
+   }
+  }
+ ]
+}

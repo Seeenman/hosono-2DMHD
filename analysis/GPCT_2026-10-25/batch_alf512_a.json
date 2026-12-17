@@ -1,0 +1,20 @@
+{
+ "exe": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/_build_gpct_rel/hosono-2DMHD.ex",
+ "par_dir": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/par",
+ "root": "/home/seanriedel/repos/hosono-2DMHD/_simulations/GPCT_2026-10-25",
+ "runs": [
+  {
+   "name": "CPAlfvenWave2d-GPCT8-R3-Nx_512-Ny_256",
+   "problem": "CPAlfvenWave2d",
+   "threads": 8,
+   "set": {
+    "sim_GPCTorder": 8,
+    "GP_maxRadius": 3,
+    "grid_Nx": 512,
+    "grid_Ny": 256,
+    "sim_cfl": 0.0039372533,
+    "sim_outputFreqTime": 1.0
+   }
+  }
+ ]
+}

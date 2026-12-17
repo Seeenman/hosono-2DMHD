@@ -1,0 +1,79 @@
+{
+ "exe": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/_build_gpct_rel/hosono-2DMHD.ex",
+ "par_dir": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/par",
+ "root": "/home/seanriedel/repos/hosono-2DMHD/.claude/worktrees/GPCT-impl/_simulations/GPCT_2026-10-22/fieldLoop2d",
+ "runs": [
+  {
+   "name": "fieldLoop2d-GPCT2-Nx_128-Ny_64",
+   "problem": "fieldLoop2d",
+   "set": {
+    "sim_GPCTorder": 2,
+    "GP_ell": 0.09375
+   }
+  },
+  {
+   "name": "fieldLoop2d-GPCT2-Nx_256-Ny_128",
+   "problem": "fieldLoop2d",
+   "set": {
+    "sim_GPCTorder": 2,
+    "grid_Nx": 256,
+    "grid_Ny": 128,
+    "GP_ell": 0.046875
+   }
+  },
+  {
+   "name": "fieldLoop2d-GPCT4-Nx_128-Ny_64",
+   "problem": "fieldLoop2d",
+   "set": {
+    "sim_GPCTorder": 4,
+    "GP_ell": 0.09375
+   }
+  },
+  {
+   "name": "fieldLoop2d-GPCT4-Nx_256-Ny_128",
+   "problem": "fieldLoop2d",
+   "set": {
+    "sim_GPCTorder": 4,
+    "grid_Nx": 256,
+    "grid_Ny": 128,
+    "GP_ell": 0.046875
+   }
+  },
+  {
+   "name": "fieldLoop2d-GPCT6-Nx_128-Ny_64",
+   "problem": "fieldLoop2d",
+   "set": {
+    "sim_GPCTorder": 6,
+    "GP_ell": 0.09375
+   }
+  },
+  {
+   "name": "fieldLoop2d-GPCT6-Nx_256-Ny_128",
+   "problem": "fieldLoop2d",
+   "set": {
+    "sim_GPCTorder": 6,
+    "grid_Nx": 256,
+    "grid_Ny": 128,
+    "GP_ell": 0.046875
+   }
+  },
+  {
+   "name": "fieldLoop2d-GPCT8-Nx_128-Ny_64",
+   "problem": "fieldLoop2d",
+   "set": {
+    "sim_GPCTorder": 8,
+    "GP_ell": 0.09375
+   }
+  },
+  {
+   "name": "fieldLoop2d-GPCT8-Nx_256-Ny_128",
+   "problem": "fieldLoop2d",
+   "set": {
+    "sim_GPCTorder": 8,
+    "grid_Nx": 256,
+    "grid_Ny": 128,
+    "GP_ell": 0.046875
+   }
+  }
+ ]
+}
